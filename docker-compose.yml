@@ -1,0 +1,32 @@
+name: agentguard
+
+# M0 baseline: MySQL 8 only. API / worker / gateway / MCP server are added in M9.
+# The host port is 3307 to avoid clashing with a locally installed MySQL on 3306.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: agentguard-mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --skip-log-bin
+    environment:
+      MYSQL_ROOT_PASSWORD: ${AGENTGUARD_MYSQL_ROOT_PASSWORD:?set AGENTGUARD_MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: agentguard
+      MYSQL_USER: agentguard
+      MYSQL_PASSWORD: ${AGENTGUARD_MYSQL_PASSWORD:?set AGENTGUARD_MYSQL_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  mysql_data:

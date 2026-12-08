@@ -1,0 +1,74 @@
+# ---------------------------------------------------------------- Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ---------------------------------------------------------------- 测试与覆盖率
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.hypothesis/
+.tox/
+.nox/
+
+# ---------------------------------------------------------------- 类型检查与缓存
+.mypy_cache/
+.dmypy.json
+ruff_cache/
+.cache/
+
+# ---------------------------------------------------------------- 环境变量与密钥
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ---------------------------------------------------------------- 数据库与本地数据
+*.db
+*.sqlite
+*.sqlite3
+data/
+!data/.gitkeep
+pgdata/
+redisdata/
+.runtime/
+*.log
+logs/
+
+# ---------------------------------------------------------------- IDE / 编辑器
+.idea/
+.vscode/
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
+
+# ---------------------------------------------------------------- 操作系统
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------- 构建与临时产物
+tmp/
+temp/
+*.tmp
+dist/
+site/

@@ -1,0 +1,87 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentguard"
+version = "0.1.0"
+description = "AgentGuard — Runtime Security and Data Governance for MCP Agents"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "AgentGuard Team" }]
+keywords = ["agent", "security", "gateway", "mcp", "fastapi"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Framework :: FastAPI",
+    "Private :: Do Not Upload",
+]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.32,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "sqlalchemy[asyncio]>=2.0.36,<2.2",
+    "asyncmy>=0.2.10,<0.3",
+    "alembic>=1.14,<2",
+    "PyJWT>=2.10,<3",
+    "mcp>=2.3,<3",
+    "langgraph>=1.2,<1.3",
+    "langgraph-checkpoint-mysql[asyncmy]>=3.0,<4",
+    "openai>=1.60,<3",
+    "httpx>=0.28,<1",
+    "httpx2>=2.10,<3",
+    "python-dotenv>=1.0,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-asyncio>=1.0,<2",
+    "pytest-cov>=6.0,<8",
+    "ruff>=0.8,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app", "agent", "agentguard_mcp", "m0", "security", "audit"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "agent", "agentguard_mcp", "m0", "security", "audit", "tests"]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "ASYNC", "S"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*" = ["S101", "S105", "S106", "S108"]
+"migrations/**/*" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra -q --strict-markers"
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "unit: 单元测试",
+    "integration: 集成测试",
+    "security: 安全相关测试",
+    "m0: M0 技术验证",
+]
+
+# ---------------------------------------------------------------- coverage
+[tool.coverage.run]
+source = ["app", "agent", "agentguard_mcp", "m0", "security", "audit"]
+omit = ["*/__init__.py", "*/migrations/*"]
+
+[tool.coverage.report]
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError"]
