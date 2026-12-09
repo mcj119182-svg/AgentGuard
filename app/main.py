@@ -1,27 +1,52 @@
-"""AgentGuard 应用入口（骨架占位）。"""
+"""AgentGuard FastAPI entrypoint (M1 foundation)."""
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from app.api.router import api_router
 from app.core.config import settings
+from app.database.session import dispose_engine, get_session_factory, init_engine
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if settings.database_url:
+        init_engine(settings.database_url, echo=settings.db_echo)
+    yield
+    await dispose_engine()
+
 
 app = FastAPI(
     title="AgentGuard",
     version="0.1.0",
     debug=settings.debug,
+    lifespan=lifespan,
 )
+app.include_router(api_router, prefix=f"{settings.api_prefix}/v1")
 
-# TODO: 注册路由
-# from app.api.router import api_router
-# app.include_router(api_router, prefix=settings.api_prefix)
 
-# TODO: 注册中间件（请求 ID、审计、CORS）
-# TODO: 注册启动/关闭生命周期钩子
+@app.get("/healthz", tags=["health"])
+async def healthz() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/readyz", tags=["health"])
+async def readyz() -> JSONResponse:
+    try:
+        async with get_session_factory()() as session:
+            await session.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "not_ready"})
+    return JSONResponse(status_code=200, content={"status": "ready"})
 
 
 def main() -> None:
-    """本地开发启动入口：`python -m app.main` 或 `agentguard`。"""
     import uvicorn
 
     uvicorn.run(

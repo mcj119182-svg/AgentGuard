@@ -1,7 +1,7 @@
 # AgentGuard 设计文档
 
-> 架构已确认；**M0 技术验证已完成**（MySQL 8 基线、MCP v2 认证/代理、LangGraph 中断恢复、MySQL 队列、Mock LLM）。
-> M1 业务模块尚未开始。
+> 架构已确认；**M0 技术验证完成**（MySQL 8 基线、MCP v2 认证/代理、LangGraph 中断恢复、MySQL 队列、Mock LLM）。
+> **M1 控制面基础进行中**：任务创建/查询、后端授权快照、审计事件、Alembic 0001 已落地；策略/审批/工具执行尚未开始。
 
 ## 阅读顺序
 

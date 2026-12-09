@@ -1,0 +1,25 @@
+version: 1
+
+templates:
+  project_report:
+    allowed_tools: [read_file, query_database, send_email]
+    allowed_paths:
+      - "projects/alpha/**"
+    allowed_actions: [read, query, send]
+    allowed_recipients:
+      - "colleague@example.com"
+    data_scope:
+      projects: [project_name, status, progress, owner, updated_at]
+      customers: []
+    max_tool_calls: 8
+
+  payment_audit:
+    allowed_tools: [query_database, send_email]
+    allowed_paths: []
+    allowed_actions: [query, send]
+    allowed_recipients:
+      - "finance@example.com"
+    data_scope:
+      projects: []
+      customers: [customer_name, payment_date, amount, card_number, cvv]
+    max_tool_calls: 6

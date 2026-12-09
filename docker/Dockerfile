@@ -16,6 +16,7 @@ COPY app ./app
 COPY agent ./agent
 COPY agentguard_mcp ./agentguard_mcp
 COPY m0 ./m0
+COPY config ./config
 COPY security ./security
 COPY audit ./audit
 COPY migrations ./migrations

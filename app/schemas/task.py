@@ -1,0 +1,56 @@
+"""Task API contracts."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    goal: str = Field(min_length=1, max_length=4000)
+    template_id: str = Field(min_length=1, max_length=64)
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    status: str
+    template_id: str
+    max_tool_calls: int
+    created_at: datetime
+
+
+class AuthorizationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    task_id: str
+    user_id: int
+    template_id: str
+    template_version: str
+    allowed_tools: list[str]
+    allowed_paths: list[str]
+    allowed_actions: list[str]
+    allowed_recipients: list[str]
+    data_scope: dict[str, Any]
+    max_tool_calls: int
+
+
+class TaskDetail(BaseModel):
+    id: str
+    user_id: int
+    goal: str
+    status: str
+    template_id: str
+    max_tool_calls: int
+    tool_call_count: int
+    result_summary: str | None
+    error_code: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    authorization: AuthorizationOut

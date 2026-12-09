@@ -194,7 +194,7 @@ GitHub Actions run `48084776788`：
 - `Tests (MySQL 8)`：失败，`Run tests` 退出码 1；
 - 原因：测试用 `Settings(_env_file=None)` 读取默认值，但 CI 注入了 `AGENTGUARD_DATABASE_URL` 等环境变量，导致 `database_url` 非空、缺少密钥校验未触发；
 - 修复：测试显式传入空值覆盖环境变量，并断言 `Settings.model_fields["database_url"].default == ""`；本地复跑通过；
-- 修复后需重新推送并等待 CI 复跑确认。
+- 修复后 CI run `48230955463` 通过（success）。
 
 ---
 

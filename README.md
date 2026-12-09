@@ -5,9 +5,10 @@
 **面向 MCP Agent 的运行时安全与数据治理平台**
 Runtime Security and Data Governance for MCP Agents
 
-> **当前状态：M0 技术验证完成，M1 尚未开始。**
+> **当前状态：M0 技术验证完成；M1 控制面基础进行中。**
 > MySQL 8 基线、MCP SDK v2 认证/代理、LangGraph 中断恢复、MySQL 队列、Mock LLM 均已真实运行验证。
-> 详细结果见 [docs/m0-report.md](docs/m0-report.md)。V0.1 业务模块（任务/授权/策略/审批/三工具）尚未实现。
+> M1 已落地任务创建/查询、后端授权快照、审计事件、Alembic 0001；策略/审批/工具执行尚未开始。
+> 详细结果见 [docs/m0-report.md](docs/m0-report.md)。
 
 AgentGuard 不是聊天应用，也不是提示词过滤器。它独立于 Agent，在 MCP 工具真正执行前统一完成：
 
@@ -58,6 +59,19 @@ flowchart LR
 | 部署 | Docker、Docker Compose、GitHub Actions |
 | 缓存 | V0.1 不引入 Redis，任务队列用 MySQL |
 
+## M1 控制面基础（进行中）
+
+已落地：
+
+- `users` / `tasks` / `task_authorizations` / `audit_events` 四张表与 Alembic `0001`；
+- `POST /api/v1/tasks`：后端按 `template_id` 展开授权快照，客户端不能提交权限字段；
+- `GET /api/v1/tasks/{id}`：任务所有者/管理员可见；
+- API Key 认证（SHA-256 存储，不存明文）；
+- 任务创建事件写入审计表；
+- Alembic `upgrade → downgrade → upgrade` 循环验证通过。
+
+尚未开始：Policy Engine、审批、三个正式 MCP 工具、Agent Runtime 业务循环。
+
 ## M0 已验证（2026-12-08）
 
 | 验证项 | 结果 |
@@ -69,18 +83,18 @@ flowchart LR
 | Mock LLM | 默认 `mock`，零 API Key，确定性输出 |
 | 旧 PostgreSQL/Redis 基线 | 已移除；改为 MySQL 8 + asyncmy |
 
-实际测试结果：
+实际测试结果（M0 + M1 基础）：
 
 ```text
-20 passed in 3.22s
-coverage: 88%
+25 passed in 5.74s
+coverage: 90%
 ruff check: All checks passed!
-ruff format --check: 47 files already formatted
+ruff format --check: passed
 ```
 
 依赖版本：`mcp 2.3.0`、`langgraph 1.2.25`、`langgraph-checkpoint-mysql 3.0.0`、`asyncmy 0.2.18`、`SQLAlchemy 2.1.10`。
 
-完整执行记录与未解决项见 [docs/m0-report.md](docs/m0-report.md)。
+完整执行记录与未解决项见 [docs/m0-report.md](docs/m0-report.md)。M0 单独为 20 项，M1 新增 5 项。
 
 ## 核心安全保证
 
@@ -158,7 +172,8 @@ agentguard_mcp/   Gateway / MCP Tool Server / 工具 schema
 security/         Policy / Permissions / Lineage / Minimizer / Approval
 audit/            审计写入与查询
 m0/               M0 可执行技术验证（MCP / LangGraph / MySQL 队列）
-tests/            unit / integration / security / e2e / m0
+config/           后端授权模板（客户端不可提交）
+tests/            unit / integration / security / e2e / m0 / m1
 migrations/       Alembic
 docs/             架构、数据模型、计划、API、M0 报告
 docker/           镜像、MySQL 初始化、演示 workspace
