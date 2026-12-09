@@ -1,31 +1,36 @@
-﻿# M0 鎶€鏈獙璇佹姤鍛?
-> 鏃ユ湡锛?026-12-08
-> 鐜锛歐indows 11 / Python 3.13.5 / MySQL 8.4.11锛堟湰鏈洪殧绂诲疄渚嬶紝绔彛 3307锛?> 鐩爣锛氶獙璇?MCP SDK v2銆丩angGraph interrupt/resume銆丮ySQL 闃熷垪锛屽苟鏇挎崲 PostgreSQL/Redis 鏃у熀绾裤€?> 璇存槑锛歁0 鍙氦浠樺彲鎵ц楠岃瘉锛屼笉鍖呭惈 M1 鐨勪换鍔?鎺堟潈/绛栫暐涓氬姟瀹炵幇銆?
+# M0 技术验证报告
+
+> 日期：2026-12-08
+> 环境：Windows 11 / Python 3.13.5 / MySQL 8.4.11（本机隔离实例，端口 3307）
+> 目标：验证 MCP SDK v2、LangGraph interrupt/resume、MySQL 队列，并替换 PostgreSQL/Redis 旧基线。
+> 范围：M0 只交付可执行验证，不包含 M1 的任务/授权/策略/审批业务。
+
 ---
 
-## 1. 缁撹
+## 1. 结论
 
-M0 鐨勬牳蹇冩妧鏈亣璁?*鍏ㄩ儴閫氳繃鐪熷疄杩愯楠岃瘉**锛?
-| 楠岃瘉椤?| 缁撴灉 | 璇佹嵁 |
+M0 的核心技术假设全部通过真实运行验证：
+
+| 验证项 | 结果 | 证据 |
 | --- | --- | --- |
-| MCP SDK v2 Server 鍚姩 | 閫氳繃 | `MCPServer` + `streamable_http_app()` 鍦ㄧ湡瀹?127.0.0.1 绔彛鍚姩 |
-| MCP 璁よ瘉 | 閫氳繃 | 鏃?token / 杩囨湡 token / 閿欒 audience / 缂?task claim 鍧?401 |
-| Gateway 杩炴帴涓嬫父 MCP | 閫氳繃 | Gateway 浣滀负 MCP Client 璋冪敤 downstream 鐨?`echo` |
-| 浠诲姟韬唤閫忎紶 | 閫氳繃 | 涓嬫父缁撴灉鍖呭惈 `task_id=m0-task-001` |
-| 涓嬫父鍐呴儴 token 闅旂 | 閫氳繃 | 鏃犲唴閮?token 401锛涙湁鍐呴儴 token 鍙皟鐢?|
-| LangGraph interrupt | 閫氳繃 | 棣栨 `ainvoke` 杩斿洖 `__interrupt__`锛岀姸鎬佸仠鍦?`waiting_approval` |
-| LangGraph resume | 閫氳繃 | 鏂板浘瀹炰緥 + MySQL checkpoint锛宍Command(resume=...)` 瀹屾垚鎵ц |
-| MySQL 闃熷垪 | 閫氳繃 | 鍒涘缓/棰嗗彇/瀹屾垚/澶辫触閲嶈瘯/绉熺害杩囨湡鎭㈠ |
-| Mock LLM | 閫氳繃 | 榛樿 `llm_provider=mock`锛屾棤 API Key锛岀‘瀹氭€ц緭鍑?|
-| 鏃у熀绾挎竻鐞?| 閫氳繃 | `requirements.txt`/compose 鏃?PostgreSQL/Redis锛孧ySQL 8 + asyncmy |
+| MCP SDK v2 Server 启动 | 通过 | `MCPServer` + `streamable_http_app()` 在真实 127.0.0.1 端口启动 |
+| MCP 认证 | 通过 | 无 token / 过期 token / 错误 audience / 缺 task claim 均 401 |
+| Gateway 连接下游 MCP | 通过 | Gateway 作为 MCP Client 调用 downstream 的 `echo` |
+| 任务身份透传 | 通过 | 下游结果包含 `task_id=m0-task-001` |
+| 下游内部 token 隔离 | 通过 | 无内部 token 401；有内部 token 可调用 |
+| LangGraph interrupt | 通过 | 首次 `ainvoke` 返回 `__interrupt__`，状态停在 `waiting_approval` |
+| LangGraph resume | 通过 | 新图实例 + MySQL checkpoint，`Command(resume=...)` 完成执行 |
+| MySQL 队列 | 通过 | 创建/领取/完成/失败重试/租约过期恢复 |
+| Mock LLM | 通过 | 默认 `llm_provider=mock`，无 API Key，确定性输出 |
+| 旧基线清理 | 通过 | `requirements.txt` / compose 无 PostgreSQL/Redis，MySQL 8 + asyncmy |
 
-**娴嬭瘯缁撴灉锛?0 passed锛岃€楁椂 3.22s锛岃鐩栫巼 88%銆?*
+测试结果：**20 passed，耗时 3.22s，覆盖率 88%**（本地 Python 3.13.5）。
 
 ---
 
-## 2. 瀹為檯鎵ц璁板綍
+## 2. 实际执行记录
 
-### 2.1 渚濊禆瑙ｆ瀽锛堝疄闄呭畨瑁呯増鏈級
+### 2.1 依赖解析
 
 ```text
 mcp                        2.3.0
@@ -37,61 +42,60 @@ sqlalchemy                 2.1.10
 pydantic                   2.14.4
 ```
 
-瀹夎鍛戒护锛?
+安装命令：
+
 ```bash
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
 ### 2.2 MySQL 8
 
-鏈満 Docker Hub 鎷夊彇 `mysql:8.0` 澶辫触锛坄registry-1.docker.io` EOF锛岀綉缁滅幆澧冮棶棰橈級锛屽洜姝?M0 浣跨敤鏈満 MySQL 8.4.11 鐨?*鐙珛鏁版嵁鐩綍 + 鐙珛绔彛 3307**锛屼笉瑙︾绯荤粺鐜版湁 3306 瀹炰緥锛?
+本机 Docker Hub 拉取 `mysql:8.0` 失败（`registry-1.docker.io` EOF），M0 使用本机 MySQL 8.4.11 的独立数据目录 + 端口 3307，不触碰系统现有 3306 实例：
+
 ```text
 mysqld --initialize-insecure --datadir=D:\agentguard\.runtime\mysql-data
 mysqld --no-defaults --port=3307 --bind-address=127.0.0.1 ...
 SHOW VERSION -> 8.4.11 / port 3307
 ```
 
-宸插垱寤猴細
+已创建 `agentguard`、`agentguard_test`、`projectdb` 与应用账号。
 
-- `agentguard`
-- `agentguard_test`
-- `projectdb`锛堟紨绀轰笟鍔″簱锛?- 搴旂敤璐﹀彿 `agentguard`锛堜粎涓婅堪搴撴潈闄愶級
+`alembic upgrade head` 实际输出：
 
-`docker-compose.yml` 宸叉敼涓?`mysql:8.0`锛堝涓?3307锛夛紝骞剁Щ闄?PostgreSQL/Redis銆侱ocker 闀滃儚瀹為檯鍚姩楠岃瘉鏈畬鎴愶紝鍘熷洜瑙?搂5銆?
-### 2.3 MCP v2 鐪熷疄 HTTP 楠岃瘉
+```text
+INFO  [alembic.runtime.migration] Context impl MySQLImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+exit=0
+```
 
-娴嬭瘯浣跨敤涓や釜鐪熷疄 uvicorn 鏈嶅姟锛堜笉鍚岀鍙ｏ級锛?
+### 2.3 MCP v2 真实 HTTP 验证
+
+两个真实 uvicorn 服务：
+
 ```text
 downstream: http://127.0.0.1:<port>/mcp  (StaticTokenVerifier: internal token)
 gateway:    http://127.0.0.1:<port>/mcp  (TaskTokenVerifier: task JWT)
 ```
 
-閫氳繃鐨勬祴璇曪細
+通过 8 个测试，覆盖：
 
-```text
-tests/m0/test_mcp_gateway.py::test_gateway_without_token_is_401
-tests/m0/test_mcp_gateway.py::test_downstream_without_internal_token_is_401
-tests/m0/test_mcp_gateway.py::test_gateway_lists_tools_with_task_token
-tests/m0/test_mcp_gateway.py::test_gateway_proxies_to_downstream_with_task_identity
-tests/m0/test_mcp_gateway.py::test_downstream_accepts_only_internal_gateway_token
-tests/m0/test_mcp_gateway.py::test_token_for_other_resource_is_rejected
-tests/m0/test_mcp_gateway.py::test_token_without_task_claim_is_rejected
-tests/m0/test_mcp_gateway.py::test_expired_token_is_rejected
-```
+- 无 token 401；
+- 下游无内部 token 401；
+- 带 task token 列出工具；
+- Gateway 代理调用 downstream，结果含 `task_id`；
+- 下游只接受内部 gateway token；
+- 错误 audience、缺少 task claim、过期 token 均 401。
 
-鍏抽敭浜嬪疄锛?
-- MCP SDK v2 鐨?HTTP 瀹㈡埛绔熀浜?`httpx2`锛岃嚜瀹氫箟 `Authorization` header 蹇呴』鏀惧湪 `httpx2.AsyncClient` 涓娿€?- 鏈嶅姟绔娇鐢?`TokenVerifier + AuthSettings`锛屽湪宸ュ叿鎵ц鍓嶅畬鎴?401锛沗get_access_token()` 鍙湪宸ュ叿澶勭悊鍣ㄥ唴鎷垮埌 claims銆?- `streamable_http_app()` 榛樿鍙俊浠?localhost Host锛涙祴璇曟樉寮忎紶鍏?`TransportSecuritySettings(allowed_hosts=...)`锛屽惁鍒欎細鍏堣 421 鎷掔粷銆?
+关键事实：
+
+- MCP SDK v2 的 HTTP 客户端基于 `httpx2`，自定义 `Authorization` header 放在 `httpx2.AsyncClient` 上。
+- 服务端使用 `TokenVerifier + AuthSettings`，在工具执行前完成 401；`get_access_token()` 可在工具处理器内拿到 claims。
+- `streamable_http_app()` 默认只信任 localhost Host；测试显式传入 `TransportSecuritySettings(allowed_hosts=...)`，否则会先被 421 拒绝。
+
 ### 2.4 LangGraph + MySQL checkpoint
 
-娴嬭瘯鏂囦欢锛歚tests/m0/test_langgraph_interrupt.py`
+`AsyncMySaver.from_conn_string()` + `await saver.setup()` 在 `agentguard_test` 中创建：
 
-```text
-棣栨璋冪敤 -> __interrupt__锛宻tatus=waiting_approval锛宔xecuted=0
-Command(resume={"approved": true}) -> status=completed锛宔xecuted=1
-Command(resume={"approved": false}) -> status=rejected锛宔xecuted=0
-```
-
-`AsyncMySaver.from_conn_string()` + `await saver.setup()` 鍦?`agentguard_test` 涓垱寤轰簡锛?
 ```text
 checkpoints
 checkpoint_blobs
@@ -99,20 +103,21 @@ checkpoint_writes
 checkpoint_migrations
 ```
 
-瀹為檯琛屾暟锛堟祴璇曞悗锛夛細
+测试结果：
 
 ```text
-checkpoints 21
-checkpoint_blobs 12
-checkpoint_writes 63
-checkpoint_migrations 22
+首次调用 -> __interrupt__，status=waiting_approval，executed=0
+Command(resume={"approved": true}) -> status=completed，executed=1
+Command(resume={"approved": false}) -> status=rejected，executed=0
 ```
 
-鎭㈠鏃堕噸鏂?`build_graph(saver)`锛屾病鏈夊鐢ㄥ唴瀛樹腑鐨勫浘瀹炰緥锛岃瘉鏄庣姸鎬佹潵鑷?MySQL銆?
-### 2.5 MySQL 闃熷垪
+恢复时重新 `build_graph(saver)`，未复用内存图实例，证明状态来自 MySQL。
 
-瀹炵幇锛歚m0/mysql_queue.py`锛岄獙璇佽〃 `m0_tasks`锛圡0 鎺㈤拡琛紝涓嶆槸 M1 姝ｅ紡妯″瀷锛夈€?
-閫氳繃鐨勬祴璇曪細
+### 2.5 MySQL 队列
+
+实现：`m0/mysql_queue.py`，验证表 `m0_tasks`（M0 探针表，不是 M1 正式模型）。
+
+通过 5 个测试：
 
 ```text
 test_create_claim_complete
@@ -122,50 +127,50 @@ test_expired_lease_is_recovered
 test_lease_expiry_after_max_attempts_marks_failed
 ```
 
-楠岃瘉鐐癸細
+验证点：
 
-- `SELECT ... FOR UPDATE SKIP LOCKED` 棰嗗彇锛?- 涓や釜 worker 骞跺彂棰嗗彇鍚屼竴浠诲姟鍙垚鍔熶竴涓紱
-- 澶辫触鍚?`attempts < max_attempts` 鍥炲埌 `queued`锛屽惁鍒?`failed`锛?- 绉熺害杩囨湡鍚?`recover_expired()` 鎭㈠涓?`queued`锛涜揪鍒版渶澶у皾璇曟鏁板垯 `failed`銆?
+- `SELECT ... FOR UPDATE SKIP LOCKED` 领取；
+- 两个 worker 并发领取同一任务只成功一个；
+- 失败后 `attempts < max_attempts` 回到 `queued`，否则 `failed`；
+- 租约过期后 `recover_expired()` 恢复为 `queued`；达到最大尝试次数则 `failed`。
+
 ### 2.6 Mock LLM
 
-`m0/mock_llm.py` 涓虹‘瀹氭€ц剼鏈瓥鐣ワ紝涓嶈闂綉缁滐細
+`m0/mock_llm.py` 为确定性脚本策略，不访问网络：
 
 ```text
-llm_provider 榛樿 mock
-llm_api_key 榛樿绌?鍚屼竴 goal 鐨?decision 瀹屽叏涓€鑷?```
-
-鐪熷疄 LLM锛圖eepSeek/Qwen锛夋湭鍦?M0 璋冪敤锛岀鍚堚€滈粯璁や笉渚濊禆鐪熷疄 API Key鈥濈殑瑕佹眰銆?
----
-
-## 3. 鏃ц剼鎵嬫灦鍐茬獊涓庢浛鎹?
-鍙戠幇骞跺鐞嗭細
-
-| 鍐茬獊 | 澶勭悊 |
-| --- | --- |
-| `postgresql+asyncpg`銆丳ostgreSQL compose/service | 鏀逛负 `mysql+asyncmy`銆丮ySQL 8 |
-| `redis` 渚濊禆涓?Redis 瀹瑰櫒 | 绉婚櫎锛沄0.1 鐢?MySQL 闃熷垪 |
-| Python 3.13 鏈€浣庣増鏈?| 璋冩暣涓?`>=3.12`锛屾湰鍦?3.13.5 楠岃瘉 |
-| 椤跺眰 `mcp/` 鍖?| **閲嶅懡鍚嶄负 `agentguard_mcp/`**锛歚mcp/` 浼氶伄钄?PyPI 瀹樻柟 `mcp` SDK锛屽鑷?`import mcp` 瑙ｆ瀽鍒伴」鐩洰褰?|
-| 绌?`migrations/env.py` | 鎺ュ叆 MySQL async engine 涓?`Base.metadata`锛宍alembic upgrade head` 鍙墽琛?|
-| 鏃?CI锛圥ostgres/Redis + mypy continue-on-error锛?| 鏀逛负 MySQL 8 service + pytest锛涚Щ闄や吉閫犻€氳繃椤?|
-
-`alembic upgrade head` 瀹為檯杈撳嚭锛?
-```text
-INFO  [alembic.runtime.migration] Context impl MySQLImpl.
-INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
-exit=0
+llm_provider 默认 mock
+llm_api_key 默认空
+同一 goal 的 decision 完全一致
 ```
 
+真实 LLM（DeepSeek/Qwen）未在 M0 调用，符合“默认不依赖真实 API Key”的要求。
+
 ---
 
-## 4. 娴嬭瘯鍛戒护涓庣粨鏋?
+## 3. 旧脚手架冲突与替换
+
+| 冲突 | 处理 |
+| --- | --- |
+| `postgresql+asyncpg`、PostgreSQL compose/service | 改为 `mysql+asyncmy`、MySQL 8 |
+| `redis` 依赖与 Redis 容器 | 移除；V0.1 用 MySQL 队列 |
+| Python 3.13 最低版本 | 调整为 `>=3.12`，本地 3.13.5 验证 |
+| 顶层 `mcp/` 包 | 重命名为 `agentguard_mcp/`：`mcp/` 会遮蔽 PyPI 官方 `mcp` SDK |
+| 空 `migrations/env.py` | 接入 MySQL async engine 与 `Base.metadata` |
+| 旧 CI（Postgres/Redis + mypy continue-on-error） | 改为 MySQL 8 service + pytest |
+
+---
+
+## 4. 测试命令与结果
+
 ```bash
 .venv\Scripts\python.exe -m pytest tests -v --cov --cov-report=term-missing
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\ruff.exe format --check .
 ```
 
-瀹為檯缁撴灉锛?
+实际结果：
+
 ```text
 collected 20 items
 tests/m0/test_config_and_mock.py ....
@@ -177,9 +182,26 @@ tests/unit/test_smoke.py .
 TOTAL 88%
 ```
 
-Ruff锛歚All checks passed!`锛屾牸寮忔鏌ラ€氳繃銆?
+Ruff：`All checks passed!`，格式检查通过。
+
 ---
 
-## 5. 鏈В鍐?/ 鐜闄愬埗
+## 5. CI 首跑失败与修复
 
-1. **Docker Hub 鎷夊彇澶辫触**锛歚docker pull mysql:8.0` 杩斿洖 `registry-1.docker.io ... EOF`锛屽洜姝?`docker compose up` 鐨?MySQL 瀹瑰櫒鏈兘鍦ㄦ湰鏈哄疄闄呭惎鍔ㄩ獙璇侊紱M0 鐨?MySQL 楠岃瘉浣跨敤鏈満 MySQL 8.4.11 鐙珛瀹炰緥瀹屾垚銆侰I 涓娇鐢?`mysql:8.0` service锛岄渶鍦?GitHub Actions 鐜纭鍙媺鍙栥€?2. **Python 3.12 鏈畨瑁?*锛氭湰鏈哄彧鏈?3.13.5锛沗requires-python>=3.12`锛孋I 鍥哄畾 3.12锛岄渶鍦?CI 棣栨杩愯纭銆?3. **M0 涓嶆槸 M1**锛氭病鏈夊疄鐜颁换鍔¤〃銆佹巿鏉冨揩鐓с€丳olicy Engine銆佸鎵逛笟鍔°€佷笁涓寮忓伐鍏凤紱`m0_tasks`/`m0` 鍖呮槸楠岃瘉鎺㈤拡锛孧1 浼氭浛鎹?鎻愬崌銆?4. **绉佹湁浠诲姟 JWT 涓嶆槸 OAuth 2.1 鎺堟潈鏈嶅姟鍣?*锛歁0 鍙獙璇?`TokenVerifier` 鎸傝浇涓?claims 閫忎紶锛汷Auth 鍙戠幇/绛惧彂涓嶅湪 V0.1 鑼冨洿銆?5. **Dockerfile 灏氭湭鏋勫缓楠岃瘉**锛氬綋鍓嶄负 Python 3.12-slim 鐨勫崟闀滃儚楠ㄦ灦锛孧9 鍐嶆媶澶氬叆鍙ｃ€?6. **GitHub 鎺ㄩ€?*锛氳繙绔粨搴撳垵濮嬪彧鏈?README锛涙湰鍦版彁浜ゅ悗鎺ㄩ€?main锛屾渶缁?commit 瑙佷氦浠樿鏄庛€?
+GitHub Actions run `48084776788`：
+
+- `Lint & Format`：通过；
+- `Tests (MySQL 8)`：失败，`Run tests` 退出码 1；
+- 原因：测试用 `Settings(_env_file=None)` 读取默认值，但 CI 注入了 `AGENTGUARD_DATABASE_URL` 等环境变量，导致 `database_url` 非空、缺少密钥校验未触发；
+- 修复：测试显式传入空值覆盖环境变量，并断言 `Settings.model_fields["database_url"].default == ""`；本地复跑通过；
+- 修复后需重新推送并等待 CI 复跑确认。
+
+---
+
+## 6. 未解决 / 环境限制
+
+1. **Docker Hub 拉取失败**：本机 `docker pull mysql:8.0` 返回 EOF，Compose 的 MySQL 容器未实际启动；M0 使用本机 MySQL 8.4.11 验证。CI 中的 `mysql:8.0` service 已能启动（日志显示 8.0.46）。
+2. **Python 3.12 未安装**：本机 3.13.5；CI 固定 3.12，需复跑确认。
+3. **M0 不是 M1**：没有实现任务表、授权快照、Policy Engine、审批业务、三个正式工具；`m0_tasks` / `m0` 包是验证探针，M1 会替换/提升。
+4. **私有任务 JWT 不是 OAuth 2.1 授权服务器**：M0 只验证 `TokenVerifier` 挂载与 claims 透传。
+5. **Dockerfile 尚未构建验证**：当前为 Python 3.12-slim 单镜像骨架，M9 再拆多入口。

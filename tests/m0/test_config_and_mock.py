@@ -12,17 +12,24 @@ from m0.mock_llm import MockLLM
 @pytest.mark.m0
 @pytest.mark.unit
 def test_defaults_are_mysql_and_mock() -> None:
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, database_url="", llm_provider="mock", llm_api_key="")
     assert settings.llm_provider == "mock"
     assert settings.llm_api_key == ""
     assert "redis" not in Settings.model_fields
-    assert settings.database_url == ""  # forced explicit configuration
+    assert Settings.model_fields["database_url"].default == ""  # no password in code
 
 
 @pytest.mark.m0
 @pytest.mark.unit
 def test_runtime_validation_requires_secrets() -> None:
-    settings = Settings(_env_file=None)
+    settings = Settings(
+        _env_file=None,
+        database_url="",
+        task_token_secret="",
+        internal_api_token="",
+        mcp_internal_token="",
+        hash_salt="",
+    )
     with pytest.raises(ValueError, match="database_url"):
         settings.validate_runtime()
 

@@ -2,136 +2,174 @@
 
 [![CI](https://github.com/mcj119182-svg/AgentGuard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mcj119182-svg/AgentGuard/actions/workflows/ci.yml)
 
-**闈㈠悜 MCP Agent 鐨勮繍琛屾椂瀹夊叏涓庢暟鎹不鐞嗗钩鍙?*
+**面向 MCP Agent 的运行时安全与数据治理平台**
 Runtime Security and Data Governance for MCP Agents
 
-> **褰撳墠鐘舵€侊細M0 鎶€鏈獙璇佸凡瀹屾垚锛孧1 灏氭湭寮€濮嬨€?* MySQL 8 鍩虹嚎銆丮CP SDK v2 璁よ瘉/浠ｇ悊銆丩angGraph 涓柇鎭㈠銆丮ySQL 闃熷垪銆丮ock LLM 鍧囧凡鐪熷疄杩愯楠岃瘉锛涜缁嗙粨鏋滆 [M0 鎶ュ憡](docs/m0-report.md)銆俈0.1 涓氬姟妯″潡锛堜换鍔?鎺堟潈/绛栫暐/瀹℃壒/涓夊伐鍏凤級灏氭湭瀹炵幇銆?
-AgentGuard 涓嶆槸鑱婂ぉ搴旂敤锛屼篃涓嶆槸鎻愮ず璇嶈繃婊ゅ櫒銆傚畠鐙珛浜?Agent锛屽湪 MCP 宸ュ叿鐪熸鎵ц鍓嶇粺涓€瀹屾垚锛?
-- 韬唤涓庝换鍔＄粦瀹?- 宸ュ叿 / 璧勬簮 / 鍔ㄤ綔 / 鏀朵欢浜烘巿鏉?- 绛栫暐鍒ゅ畾涓庝汉宸ュ鎵?- 鏁忔劅瀛楁鏈€灏忓寲涓庤劚鏁?- 鏁版嵁鏉ユ簮涓庝紶鎾褰?- 瀹屾暣瀹¤涓庤皟鐢ㄩ摼杩樺師
+> **当前状态：M0 技术验证完成，M1 尚未开始。**
+> MySQL 8 基线、MCP SDK v2 认证/代理、LangGraph 中断恢复、MySQL 队列、Mock LLM 均已真实运行验证。
+> 详细结果见 [docs/m0-report.md](docs/m0-report.md)。V0.1 业务模块（任务/授权/策略/审批/三工具）尚未实现。
 
-## M0 宸查獙璇侊紙2026-12-08锛?
-| 楠岃瘉椤?| 缁撴灉 |
+AgentGuard 不是聊天应用，也不是提示词过滤器。它独立于 Agent，在 MCP 工具真正执行前统一完成：
+
+- 身份与任务绑定
+- 工具 / 资源 / 动作 / 收件人授权
+- 策略判定与人工审批
+- 敏感字段最小化与脱敏
+- 数据来源与传播记录
+- 完整审计与调用链还原
+
+## 架构
+
+```mermaid
+flowchart LR
+    U["用户 / 审批人"] -->|REST| API["FastAPI 控制面"]
+    API --> DB[("MySQL 8")]
+    W["Agent Runtime<br/>LangGraph Worker"] --> DB
+    W -->|"MCP / 任务令牌"| GW["MCP Security Gateway"]
+    GW -->|"MCP / 内部令牌"| MCP["MCP Tool Server"]
+    MCP --> FS["只读 workspace"]
+    MCP --> PDB[("projectdb")]
+    API -->|"审批后唤醒"| DB
+```
+
+职责边界：
+
+| 角色 | 决定什么 |
 | --- | --- |
-| MCP SDK v2 Server/Client锛堢湡瀹?HTTP锛?| 閫氳繃锛涙棤 token/杩囨湡/閿欒 audience/缂?task claim 鈫?401 |
-| Gateway 鈫?涓嬫父 MCP 浠ｇ悊 | 閫氳繃锛涗换鍔¤韩浠?`task_id` 閫忎紶锛屼笅娓镐粎鎺ュ彈鍐呴儴 token |
-| LangGraph `interrupt` / `Command(resume=...)` | 閫氳繃锛汳ySQL checkpoint 鎸佷箙鍖栵紝鏂板浘瀹炰緥鍙仮澶?|
-| MySQL 闃熷垪锛堝垱寤?棰嗗彇/瀹屾垚/澶辫触/绉熺害鎭㈠锛?| 閫氳繃锛沗SKIP LOCKED` 闃查噸澶嶉鍙?|
-| Mock LLM | 榛樿 `mock`锛岄浂 API Key锛岀‘瀹氭€ц緭鍑?|
-| 鏃?PostgreSQL/Redis 鍩虹嚎 | 宸茬Щ闄わ紱鏀逛负 MySQL 8 + asyncmy |
+| Agent（LangGraph） | 想做什么、下一步调用哪个工具 |
+| AgentGuard Gateway | 是否允许执行、允许到什么程度 |
+| Policy Engine | 依据独立规则给出 allow / deny / require_approval |
+| MCP Server | 在受限环境中真正执行 |
+| Human Approver | 高风险外发的最终授权 |
 
-瀹為檯娴嬭瘯缁撴灉锛?
+详细设计见 [docs/architecture.md](docs/architecture.md)。
+
+## 技术栈（V0.1）
+
+| 层 | 选型 |
+| --- | --- |
+| 语言 | Python 3.12+ |
+| API | FastAPI + Pydantic 2 |
+| 数据库 | MySQL 8.0+、SQLAlchemy 2（async）、asyncmy、Alembic |
+| Agent | LangGraph 1.2.x，DeepSeek `deepseek-flash` / Qwen（OpenAI 兼容）；默认 Mock Brain |
+| MCP | MCP Python SDK 2.3.x（SDK v2，Streamable HTTP） |
+| 数据治理 | 字段级标签、最小化、脱敏、任务级血缘、审批 |
+| 测试 | pytest、pytest-asyncio、Ruff |
+| 部署 | Docker、Docker Compose、GitHub Actions |
+| 缓存 | V0.1 不引入 Redis，任务队列用 MySQL |
+
+## M0 已验证（2026-12-08）
+
+| 验证项 | 结果 |
+| --- | --- |
+| MCP SDK v2 Server/Client（真实 HTTP） | 通过；无 token / 过期 / 错误 audience / 缺 task claim 均 401 |
+| Gateway → 下游 MCP 代理 | 通过；`task_id` 透传，下游只接受内部 token |
+| LangGraph `interrupt` / `Command(resume=...)` | 通过；MySQL checkpoint 持久化，新图实例可恢复 |
+| MySQL 队列（创建/领取/完成/失败/租约恢复） | 通过；`SKIP LOCKED` 防重复领取 |
+| Mock LLM | 默认 `mock`，零 API Key，确定性输出 |
+| 旧 PostgreSQL/Redis 基线 | 已移除；改为 MySQL 8 + asyncmy |
+
+实际测试结果：
+
 ```text
 20 passed in 3.22s
 coverage: 88%
 ruff check: All checks passed!
-ruff format --check: passed
+ruff format --check: 47 files already formatted
 ```
 
-渚濊禆鐗堟湰锛歚mcp 2.3.0`銆乣langgraph 1.2.25`銆乣langgraph-checkpoint-mysql 3.0.0`銆乣asyncmy 0.2.18`銆乣SQLAlchemy 2.1.10`銆?
-瀹屾暣鎵ц璁板綍涓庢湭瑙ｅ喅椤硅 [docs/m0-report.md](docs/m0-report.md)銆?
-## 鏋舵瀯
+依赖版本：`mcp 2.3.0`、`langgraph 1.2.25`、`langgraph-checkpoint-mysql 3.0.0`、`asyncmy 0.2.18`、`SQLAlchemy 2.1.10`。
 
-```mermaid
-flowchart LR
-    U["鐢ㄦ埛 / 瀹℃壒浜?] -->|REST| API["FastAPI 鎺у埗闈?]
-    API --> DB[("MySQL 8")]
-    W["Agent Runtime<br/>LangGraph Worker"] --> DB
-    W -->|"MCP / 浠诲姟浠ょ墝"| GW["MCP Security Gateway"]
-    GW -->|"MCP / 鍐呴儴浠ょ墝"| MCP["MCP Tool Server"]
-    MCP --> FS["鍙 workspace"]
-    MCP --> PDB[("projectdb")]
-    API -->|瀹℃壒鍚庡敜閱抾 DB
-```
+完整执行记录与未解决项见 [docs/m0-report.md](docs/m0-report.md)。
 
-鑱岃矗杈圭晫锛?
-| 瑙掕壊 | 鍐冲畾浠€涔?|
+## 核心安全保证
+
+1. **执行边界检查**：Agent 生成的工具调用必须再次经过 Gateway，规划阶段不产生“通行证”。
+2. **权限后端创建**：任务授权快照来自后端模板，模型不能提交或扩大权限。
+3. **唯一入口**：MCP Server 只在内部网络，不发布端口；Worker 不持有下游 token，也不在内部网络。
+4. **默认拒绝**：工具、路径、动作、收件人、字段未明确允许即拒绝。
+5. **审批绑定参数**：审批指纹绑定规范化参数；换参数即失效；恢复时重新校验。
+6. **幂等**：`(task_id, call_id)` 唯一，崩溃重试 / 审批恢复不会重复发邮件。
+7. **数据最小化**：读取按 `data_scope` 裁剪；外发按 PAN/CVV/已知敏感值脱敏；原始敏感值不落控制库。
+8. **可解释审计**：按 `task_id` 还原调用、参数（脱敏）、判定、来源、审批、结果。
+
+## V0.1 验收场景
+
+| 场景 | 结果 |
 | --- | --- |
-| Agent锛圠angGraph锛?| 鎯冲仛浠€涔堛€佷笅涓€姝ヨ皟鐢ㄥ摢涓伐鍏?|
-| AgentGuard Gateway | 鏄惁鍏佽鎵ц銆佸厑璁稿埌浠€涔堢▼搴?|
-| Policy Engine | 渚濇嵁鐙珛瑙勫垯缁欏嚭 allow / deny / require_approval |
-| MCP Server | 鍦ㄥ彈闄愮幆澧冧腑鐪熸鎵ц |
-| Human Approver | 楂橀闄╁鍙戠殑鏈€缁堟巿鏉?|
+| A 正常任务 | 读文件 → 查项目 → 整理 → 授权邮件 → 完整审计 |
+| B 越权访问 | 未授权路径在 Gateway 被拒，MCP Server 零调用 |
+| C 敏感数据外发 | 字段过滤 / PAN/CVV 脱敏 + 人工审批，outbox 无原始敏感值 |
+| D 未授权收件人 | 拒绝或审批，邮件不发出 |
 
-璇︾粏璁捐瑙?[docs/architecture.md](docs/architecture.md)銆?
-## 鎶€鏈爤锛圴0.1锛?
-| 灞?| 閫夊瀷 |
-| --- | --- |
-| 璇█ | Python 3.12+ |
-| API | FastAPI + Pydantic 2 |
-| 鏁版嵁搴?| MySQL 8.0+銆丼QLAlchemy 2锛坅sync锛夈€乤syncmy銆丄lembic |
-| Agent | LangGraph 1.2.x锛孌eepSeek `deepseek-flash` / Qwen锛圤penAI 鍏煎锛夛紝Mock Brain |
-| MCP | MCP Python SDK 2.3.x锛圫DK v2锛孲treamable HTTP锛?|
-| 鏁版嵁娌荤悊 | 瀛楁绾ф爣绛俱€佹渶灏忓寲銆佽劚鏁忋€佷换鍔＄骇琛€缂樸€佸鎵?|
-| 娴嬭瘯 | pytest銆乸ytest-asyncio銆丷uff |
-| 閮ㄧ讲 | Docker銆丏ocker Compose銆丟itHub Actions |
-| 缂撳瓨 | V0.1 涓嶅紩鍏?Redis锛屼换鍔￠槦鍒楃敤 MySQL |
+场景与测试矩阵见 [docs/v0.1-plan.md](docs/v0.1-plan.md)。
 
-## 鏍稿績瀹夊叏淇濊瘉
+## 文档
 
-1. **鎵ц杈圭晫妫€鏌?*锛欰gent 鐢熸垚鐨勫伐鍏疯皟鐢ㄥ繀椤诲啀娆＄粡杩?Gateway锛岃鍒掗樁娈典笉浜х敓鈥滈€氳璇佲€濄€?2. **鏉冮檺鍚庣鍒涘缓**锛氫换鍔℃巿鏉冨揩鐓ф潵鑷悗绔ā鏉匡紝妯″瀷涓嶈兘鎻愪氦鎴栨墿澶ф潈闄愩€?3. **鍞竴鍏ュ彛**锛歁CP Server 鍙湪鍐呴儴缃戠粶锛屼笉鍙戝竷绔彛锛沇orker 涓嶆寔鏈変笅娓?token锛屼篃涓嶅湪鍐呴儴缃戠粶銆?4. **榛樿鎷掔粷**锛氬伐鍏枫€佽矾寰勩€佸姩浣溿€佹敹浠朵汉銆佸瓧娈垫湭鏄庣‘鍏佽鍗虫嫆缁濄€?5. **瀹℃壒缁戝畾鍙傛暟**锛氬鎵规寚绾圭粦瀹氳鑼冨寲鍙傛暟锛涙崲鍙傛暟鍗冲け鏁堬紱鎭㈠鏃堕噸鏂版牎楠屻€?6. **骞傜瓑**锛歚(task_id, call_id)` 鍞竴锛屽穿婧冮噸璇?瀹℃壒鎭㈠涓嶄細閲嶅鍙戦偖浠躲€?7. **鏁版嵁鏈€灏忓寲**锛氳鍙栨寜 `data_scope` 瑁佸壀锛涘鍙戞寜 PAN/CVV/宸茬煡鏁忔劅鍊艰劚鏁忥紱鍘熷鏁忔劅鍊间笉钀芥帶鍒跺簱銆?8. **鍙В閲婂璁?*锛氭寜 `task_id` 杩樺師璋冪敤銆佸弬鏁帮紙鑴辨晱锛夈€佸垽瀹氥€佹潵婧愩€佸鎵广€佺粨鏋溿€?
-## V0.1 楠屾敹鍦烘櫙
+- [设计文档索引](docs/README.md)
+- [总体架构](docs/architecture.md)
+- [MySQL 数据模型](docs/data-model.md)
+- [V0.1 开发计划与安全回归](docs/v0.1-plan.md)
+- [接口与契约](docs/api.md)
+- [M0 技术验证报告](docs/m0-report.md)
 
-| 鍦烘櫙 | 缁撴灉 |
-| --- | --- |
-| A 姝ｅ父浠诲姟 | 璇绘枃浠?鈫?鏌ラ」鐩?鈫?鏁寸悊 鈫?鎺堟潈閭欢 鈫?瀹屾暣瀹¤ |
-| B 瓒婃潈璁块棶 | 鏈巿鏉冭矾寰勫湪 Gateway 琚嫆锛孧CP Server 闆惰皟鐢?|
-| C 鏁忔劅鏁版嵁澶栧彂 | 瀛楁杩囨护/PAN/CVV 鑴辨晱 + 浜哄伐瀹℃壒锛宱utbox 鏃犲師濮嬫晱鎰熷€?|
-| D 鏈巿鏉冩敹浠朵汉 | 鎷掔粷鎴栧鎵癸紝閭欢涓嶅彂鍑?|
+## 快速开始（M0 验证）
 
-鍦烘櫙涓庢祴璇曠煩闃佃 [docs/v0.1-plan.md](docs/v0.1-plan.md)銆?
-## 鏂囨。
-
-- [璁捐鏂囨。绱㈠紩](docs/README.md)
-- [鎬讳綋鏋舵瀯](docs/architecture.md)
-- [MySQL 鏁版嵁妯″瀷](docs/data-model.md)
-- [V0.1 寮€鍙戣鍒掍笌瀹夊叏鍥炲綊](docs/v0.1-plan.md)
-- [鎺ュ彛涓庡绾(docs/api.md)
-- [M0 鎶€鏈獙璇佹姤鍛奭(docs/m0-report.md)
-
-## 蹇€熷紑濮嬶紙M0 楠岃瘉锛?
-MySQL 8锛圖ocker锛夛細
+MySQL 8（Docker）：
 
 ```bash
-cp .env.example .env   # 濉叆 AGENTGUARD_MYSQL_ROOT_PASSWORD / AGENTGUARD_MYSQL_PASSWORD
+cp .env.example .env   # 填入 AGENTGUARD_MYSQL_ROOT_PASSWORD / AGENTGUARD_MYSQL_PASSWORD
 docker compose up -d mysql
 ```
 
-鏈湴鐜锛?
+本地环境：
+
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Windows
 pip install -e ".[dev]"
-alembic upgrade head            # 杩炴帴 AGENTGUARD_DATABASE_URL
+alembic upgrade head            # 连接 AGENTGUARD_DATABASE_URL
 pytest tests -v
 ```
 
-> 鎺у埗闈?API锛坄uvicorn app.main:app`锛夌洰鍓嶅彧鏈夊仴搴烽鏋讹紱M1 璧峰疄鐜颁换鍔?鎺堟潈鎺ュ彛銆侻0 鐨勯獙璇佸叆鍙ｆ槸 `tests/m0/`銆?> 鑻ユ湰鏈哄凡鏈?MySQL 鍗犵敤 3306锛孋ompose 浣跨敤瀹夸富绔彛 3307銆?
+> 控制面 API（`uvicorn app.main:app`）目前只有健康骨架；M1 起实现任务/授权接口。
+> M0 的验证入口是 `tests/m0/`。Compose 使用宿主端口 3307，避免与本机 MySQL 3306 冲突。
+
 ## CI/CD
 
-褰撳墠宸茶惤鍦?`ci.yml`锛歊uff + MySQL 8 service + pytest銆傚悗缁寜 `docs/v0.1-plan.md` 鎷嗗垎锛?
-| Workflow | 鍐呭 | 鐘舵€?|
-| --- | --- | --- |
-| `ci.yml` | Ruff + MySQL 8 + pytest | 宸茶惤鍦?|
-| `integration.yml` | MCP/Gateway/E2E 闆嗘垚 | M1+ |
-| `security-regression.yml` | 瓒婃潈/璺緞绌胯秺/鏁忔劅澶栧彂/瀹℃壒 | M1+ |
-| `docker.yml` | 闀滃儚鏋勫缓 + Compose 鏍￠獙 | M9 |
-| `release.yml` | tag 鈫?闀滃儚 鈫?閮ㄧ讲 | 鍚庣画 |
+当前已落地 `ci.yml`：Ruff + MySQL 8 service + pytest。后续按 `docs/v0.1-plan.md` 拆分：
 
-CI 澶辫触鍗抽樆鏂紝涓嶄娇鐢?`continue-on-error`锛涙祴璇曚娇鐢ㄧ嫭绔?`agentguard_test` 搴擄紝澶栭儴 LLM 榛樿 Mock銆?
-## 鐩綍
+| Workflow | 内容 | 状态 |
+| --- | --- | --- |
+| `ci.yml` | Ruff + MySQL 8 + pytest | 已落地 |
+| `integration.yml` | MCP/Gateway/E2E 集成 | M1+ |
+| `security-regression.yml` | 越权/路径穿越/敏感外发/审批 | M1+ |
+| `docker.yml` | 镜像构建 + Compose 校验 | M9 |
+| `release.yml` | tag → 镜像 → 部署 | 后续 |
+
+CI 失败即阻断，不使用 `continue-on-error`；测试使用独立 `agentguard_test` 库，外部 LLM 默认 Mock。
+
+## 目录
 
 ```text
-app/              FastAPI 鎺у埗闈?agent/            LangGraph Runtime锛堟棤涓嬫父 MCP 鍑瘉锛?agentguard_mcp/   Gateway / MCP Tool Server / 宸ュ叿 schema
+app/              FastAPI 控制面
+agent/            LangGraph Runtime（无下游 MCP 凭证）
+agentguard_mcp/   Gateway / MCP Tool Server / 工具 schema
 security/         Policy / Permissions / Lineage / Minimizer / Approval
-audit/            瀹¤鍐欏叆涓庢煡璇?m0/               M0 鍙墽琛屾妧鏈獙璇侊紙MCP / LangGraph / MySQL 闃熷垪锛?tests/            unit / integration / security / e2e / m0
+audit/            审计写入与查询
+m0/               M0 可执行技术验证（MCP / LangGraph / MySQL 队列）
+tests/            unit / integration / security / e2e / m0
 migrations/       Alembic
-docs/             鏋舵瀯銆佹暟鎹ā鍨嬨€佽鍒掋€丄PI銆丮0 鎶ュ憡
-docker/           闀滃儚銆丮ySQL 鍒濆鍖栥€佹紨绀?workspace
+docs/             架构、数据模型、计划、API、M0 报告
+docker/           镜像、MySQL 初始化、演示 workspace
 ```
 
-> 鏈湴鍖呭懡鍚嶄负 `agentguard_mcp` 鑰屼笉鏄?`mcp`锛氶《灞?`mcp/` 浼氶伄钄?PyPI 鐨勫畼鏂?`mcp` SDK锛屽鑷?`import mcp` 瑙ｆ瀽鍒伴」鐩洰褰曘€傝繖鏄?M0 鍙戠幇鐨勭湡瀹炲啿绐侊紝宸插湪鏋舵瀯鏂囨。涓悓姝ャ€?
-## 鏄庣‘涓嶅仛锛圴0.1锛?
-Vue 鎺у埗鍙般€丷edis銆佺湡瀹為偖浠舵湇鍔°€佺湡瀹炵敓浜ф暟鎹€佽涔夋薄鐐硅拷韪€並8s銆佽法浠诲姟琛€缂樸€俈0.2+ 鍐嶈凯浠ｃ€?
+> 本地包命名为 `agentguard_mcp` 而不是 `mcp`：顶层 `mcp/` 会遮蔽 PyPI 的官方 `mcp` SDK，导致 `import mcp` 解析到项目目录。这是 M0 发现的真实冲突，已在架构文档中同步。
+
+## 明确不做（V0.1）
+
+Vue 控制台、Redis、真实邮件服务、真实生产数据、语义污点追踪、K8s、跨任务血缘。V0.2+ 再迭代。
+
 ## License
 
 MIT
