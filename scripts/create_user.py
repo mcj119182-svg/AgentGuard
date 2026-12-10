@@ -27,6 +27,8 @@ async def create_user(args: argparse.Namespace) -> None:
     settings = get_settings()
     if not settings.database_url:
         raise SystemExit("AGENTGUARD_DATABASE_URL is required; configure .env first")
+    if not settings.hash_salt:
+        raise SystemExit("AGENTGUARD_HASH_SALT is required; configure .env first")
 
     raw_key = secrets.token_urlsafe(36)
     engine = create_engine(settings.database_url, echo=settings.db_echo)
@@ -46,7 +48,7 @@ async def create_user(args: argparse.Namespace) -> None:
                     display_name=args.display_name,
                     email=args.email,
                     role=args.role,
-                    api_key_hash=hash_api_key(raw_key),
+                    api_key_hash=hash_api_key(raw_key, settings.hash_salt),
                     is_active=True,
                 )
             )

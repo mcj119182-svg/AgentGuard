@@ -50,7 +50,6 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             template_id="mcp_demo",
             goal="call echo",
             status="queued",
-            max_tool_calls=2,
             tool_call_count=0,
         )
         denied_task = Task(
@@ -59,7 +58,6 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             template_id="project_report",
             goal="do not call echo",
             status="queued",
-            max_tool_calls=2,
             tool_call_count=0,
         )
         file_task = Task(
@@ -68,7 +66,6 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             template_id="project_report",
             goal="read the Alpha project README",
             status="queued",
-            max_tool_calls=3,
             tool_call_count=0,
         )
         session.add_all([allowed_task, denied_task, file_task])
@@ -153,21 +150,27 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
         allowed_token = make_task_token(
             secret=settings.task_token_secret,
             task_id="policy-allowed-task",
-            audience=gateway_url,
+            audience="gateway",
         )
         async with open_client(gateway_url, allowed_token) as client:
-            allowed_result = await client.call_tool("call_echo", {"text": "authorized"})
+            allowed_result = await client.call_tool("call_echo", {"text": "authorized", "call_id": "allowed-echo-001"})
         assert not allowed_result.isError
+        assert downstream_calls == ["authorized"]
+        async with open_client(gateway_url, allowed_token) as client:
+            duplicate_result = await client.call_tool(
+                "call_echo", {"text": "duplicate-must-not-run", "call_id": "allowed-echo-001"}
+            )
+        assert duplicate_result.isError
         assert downstream_calls == ["authorized"]
 
         file_token = make_task_token(
             secret=settings.task_token_secret,
             task_id="policy-file-task",
-            audience=gateway_url,
+            audience="gateway",
         )
         async with open_client(gateway_url, file_token) as client:
             file_result = await client.call_tool(
-                "read_file", {"path": "projects/alpha/README.md"}
+                "read_file", {"path": "projects/alpha/README.md", "call_id": "allowed-read-001"}
             )
         assert not file_result.isError
         assert "Alpha Project" in str(file_result.structured_content)
@@ -175,7 +178,7 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
 
         async with open_client(gateway_url, file_token) as client:
             traversal_result = await client.call_tool(
-                "read_file", {"path": "../../etc/passwd"}
+                "read_file", {"path": "../../etc/passwd", "call_id": "traversal-001"}
             )
         assert traversal_result.isError
         assert downstream_reads == ["projects/alpha/README.md"]
@@ -183,10 +186,10 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
         denied_token = make_task_token(
             secret=settings.task_token_secret,
             task_id="policy-denied-task",
-            audience=gateway_url,
+            audience="gateway",
         )
         async with open_client(gateway_url, denied_token) as client:
-            denied_result = await client.call_tool("call_echo", {"text": "must-not-run"})
+            denied_result = await client.call_tool("call_echo", {"text": "must-not-run", "call_id": "denied-echo-001"})
         assert denied_result.isError
         assert downstream_calls == ["authorized"]
 
@@ -198,12 +201,14 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             ).scalars().all()
         assert [event.event_type for event in events] == [
             "tool.call.allowed",
+            "tool.call.denied",
             "tool.call.allowed",
             "tool.call.denied",
             "tool.call.denied",
         ]
-        assert events[2].payload["reason"] == "invalid_path"
-        assert events[3].payload["reason"] == "tool_not_allowed"
+        assert events[1].payload["reason_code"] == "duplicate_call_id"
+        assert events[3].payload["reason_code"] == "invalid_path"
+        assert events[4].payload["reason_code"] == "tool_not_allowed"
     finally:
         gateway.stop()
         downstream.stop()

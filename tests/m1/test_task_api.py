@@ -117,3 +117,63 @@ async def test_unknown_template_is_404(api_env: dict[str, str]) -> None:
             json={"goal": "x", "template_id": "does-not-exist"},
         )
     assert response.status_code == 404
+
+
+@pytest.mark.m1
+@pytest.mark.integration
+async def test_task_token_and_audit_endpoints_enforce_owner_and_gateway_audience(
+    api_env: dict[str, str],
+) -> None:
+    import jwt
+    from app.core.config import settings
+
+    settings.task_token_secret = "test-task-token-secret-at-least-32-bytes"
+    settings.task_token_ttl_seconds = 900
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/api/v1/tasks",
+            headers=_headers(api_env["alice"]),
+            json={"goal": "audit me", "template_id": "mcp_demo"},
+        )
+        task_id = created.json()["id"]
+        token_response = await client.get(
+            f"/api/v1/tasks/{task_id}/token", headers=_headers(api_env["alice"])
+        )
+        audit_response = await client.get(
+            f"/api/v1/tasks/{task_id}/audit", headers=_headers(api_env["alice"])
+        )
+        forbidden = await client.get(
+            f"/api/v1/tasks/{task_id}/audit", headers=_headers(api_env["bob"])
+        )
+
+    assert token_response.status_code == 200
+    token_body = token_response.json()
+    claims = jwt.decode(
+        token_body["access_token"],
+        settings.task_token_secret,
+        algorithms=["HS256"],
+        audience="gateway",
+    )
+    assert claims["task_id"] == task_id
+    assert token_body["expires_in"] == 900
+    assert audit_response.status_code == 200
+    assert audit_response.json()[0]["event_type"] == "task.created"
+    assert forbidden.status_code == 403
+
+
+@pytest.mark.m1
+@pytest.mark.integration
+async def test_cors_preflight_uses_configured_origins(api_env: dict[str, str]) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.options(
+            "/api/v1/tasks",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-api-key,content-type",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"

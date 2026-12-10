@@ -61,16 +61,17 @@ class Settings(BaseSettings):
 
     def validate_runtime(self) -> None:
         missing: list[str] = []
-        if not self.database_url:
+        if not self.database_url or "CHANGE_ME" in self.database_url:
             missing.append("database_url")
-        if not self.task_token_secret:
-            missing.append("task_token_secret")
-        if not self.internal_api_token:
-            missing.append("internal_api_token")
-        if not self.mcp_internal_token:
-            missing.append("mcp_internal_token")
-        if not self.hash_salt:
-            missing.append("hash_salt")
+        for name in (
+            "task_token_secret",
+            "internal_api_token",
+            "mcp_internal_token",
+            "hash_salt",
+        ):
+            value = getattr(self, name)
+            if not value or value.startswith("CHANGE_ME") or len(value) < 32:
+                missing.append(name)
         if self.llm_provider != "mock" and not self.llm_api_key:
             missing.append("llm_api_key")
         if missing:

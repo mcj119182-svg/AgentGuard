@@ -21,7 +21,6 @@ class Task(Base):
     template_id: Mapped[str] = mapped_column(String(64), nullable=False)
     goal: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
-    max_tool_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=8)
     tool_call_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(6), nullable=True)

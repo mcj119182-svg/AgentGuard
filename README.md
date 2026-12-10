@@ -38,13 +38,15 @@ sequenceDiagram
 
 | 模块 | 已实现内容 | 边界 |
 | --- | --- | --- |
-| Control Plane | FastAPI、API Key 认证、创建/查询任务 | 无用户注册页面；通过 CLI 创建 API 用户 |
-| Authorization | 服务端 YAML 模板、任务授权快照、模板版本哈希 | 快照由任务创建时生成；没有审批修改权限的流程 |
-| MCP Gateway | MCP Streamable HTTP、任务 JWT 验证、下游内部 Token | 当前注册 `call_echo` 和 `read_file`；文件读取有 Gateway 授权与下游路径沙箱 |
+| Control Plane | FastAPI、带服务端 salt 的 API Key HMAC-SHA256、启动密钥校验、创建/查询任务 | 无用户注册页面；通过 CLI 创建 API 用户 |
+| Authorization | 服务端 YAML 模板、任务授权快照、模板版本哈希、短期任务 JWT 签发 | JWT `aud=gateway`、默认 TTL 900 秒；没有审批修改权限的流程 |
+| MCP Gateway | MCP Streamable HTTP、任务 JWT 验证、下游内部 Token | `call_echo` 和 `read_file` 要求客户端 `call_id`；文件读取有 Gateway 授权与下游路径沙箱 |
 | Policy Engine | 默认拒绝；工具/动作/路径/收件人/资源字段范围判定 | 路径范围已接入真实 `read_file`；收件人/数据库字段目前仍是策略单元测试 |
 | Enforcement | Gateway 在下游请求前调用数据库授权器；拒绝时不转发 | `read_file` 与 `call_echo` |
 | Quota | 允许调用时使用带额度条件的原子 SQL 更新 | 拒绝调用会审计，但不消耗成功调用额度 |
-| Audit | 任务创建、工具 allow/deny 事件 | 不是完整的调用链/血缘审计平台 |
+| Audit | 任务创建、工具 allow/deny/failed 事件；`GET /tasks/{id}/audit` 按时间升序查询 | 不是完整的调用链/血缘审计平台 |
+| Task Lifecycle | `queued → running → completed/failed` 服务层迁移函数 | Worker 尚未实现，当前由未来 Worker 调用迁移函数 |
+| API Integration | CORS allowlist 中间件、任务 owner/admin 隔离 | 尚无前端页面 |
 | M0 probes | LangGraph interrupt/resume、MySQL lease queue、Mock LLM | 独立技术验证，不是完整 Agent Worker |
 
 ## 技术栈
@@ -102,7 +104,11 @@ alembic upgrade head
 python -m scripts.create_user --username demo --display-name "Demo User" --email demo@example.com
 ```
 
-命令会生成一次性 API Key。**立即复制保存**，数据库只保存其 SHA-256 哈希，之后无法从数据库还原明文 Key。
+命令会生成一次性 API Key。**立即复制保存**，数据库只保存由服务端 `AGENTGUARD_HASH_SALT` 派生的 HMAC-SHA256 哈希，之后无法从数据库还原明文 Key。若你从旧版（未加盐 SHA-256）升级，旧 API Key 不再匹配，需要为现有用户轮换一次：
+
+```powershell
+python -m scripts.rotate_api_key --username demo
+```
 
 ### 4. 启动控制面 API
 
@@ -125,7 +131,18 @@ uvicorn app.main:app --reload --port 8000
 
 客户端只能提交 `goal` 和 `template_id`，不能自行传入 `allowed_tools` 等授权字段。
 
-### 5. 运行完整 MCP 安全演示
+### 5. 调用任务令牌与审计接口
+
+任务创建后，Agent 先使用控制面 API 获取短期 Gateway JWT：
+
+```http
+GET /api/v1/tasks/{task_id}/token
+X-API-Key: <user-api-key>
+```
+
+任务所有者或 admin 才能签发；响应包含 `access_token`、`token_type` 和 `expires_in`。审计记录通过 `GET /api/v1/tasks/{task_id}/audit` 获取，同样执行 owner/admin 校验，并按 `created_at, id` 升序返回。
+
+### 6. 运行完整 MCP 安全演示
 
 保持 MySQL 运行，在另一个 PowerShell 窗口执行：
 
@@ -149,15 +166,16 @@ ruff check .
 ruff format --check .
 ```
 
-测试覆盖包括策略默认拒绝、路径穿越、收件人/字段范围、调用额度、审计记录，以及真实 MCP Gateway 的文件读取授权/拒绝集成测试。MCP 集成测试需要 `httpx2`、MCP SDK 和 MySQL；M1 API 集成测试需要配置 `AGENTGUARD_TEST_DATABASE_URL`。
+测试覆盖包括策略默认拒绝、路径穿越、收件人/字段范围、调用额度、客户端 call_id 幂等拒绝、API Key salt、任务状态迁移和审计记录。MCP 集成测试需要 `httpx2`、MCP SDK 和 MySQL；M1 API 集成测试需要配置 `AGENTGUARD_TEST_DATABASE_URL`。
 
-**本次独立开发环境的验证记录：** `pytest tests/security tests/unit -q` 为 31 passed；全量收集时 M0 MCP 测试因当前环境缺少 `httpx2` 而跳过，M1 的 5 个 API 数据库测试因未配置 MySQL 测试库而跳过。当前环境无法联网安装依赖，因此本次没有声称全量 MySQL + MCP 集成测试已通过。请在本机按上述步骤完成最终验证。
+**本次独立环境验证记录：** `python -m compileall -q .` 通过；`python -m pytest -o addopts='' -q` 为 46 passed、8 skipped。跳过原因为当前环境缺少 `httpx2`（MCP 测试）以及未配置 `AGENTGUARD_TEST_DATABASE_URL`（MySQL API 集成测试）。因此 API + MySQL + MCP 的完整运行时链路仍需在本机环境完成最终验收，不能把这些跳过项计作通过。
 
 ## 目录结构
 
 ```text
 app/                  FastAPI 控制面、认证、任务 API、数据库模型
-security/policy/      策略判定与数据库授权服务
+security/policy/      强类型策略判定、稳定错误码与数据库授权服务
+security/permissions/ 路径规范化与权限基础工具
 m0/                   MCP Gateway / 下游 Server、JWT、LangGraph 与队列技术验证
 config/               后端授权模板
 scripts/              API 用户初始化与端到端 MCP 演示
@@ -172,7 +190,7 @@ docs/                 架构、数据模型、接口与开发计划
 2. 实现 Agent Runtime 的工具选择、调用、结果回填与任务终止循环。
 3. 增加人工审批、参数指纹绑定和恢复后重新校验。
 4. 增加字段级数据最小化、敏感数据脱敏和数据血缘。
-5. 增加完整审计查询 API、部署隔离和安全回归测试。
+5. 扩展完整 trace / policy decision 查询、部署隔离和安全回归测试。
 
 ## License
 

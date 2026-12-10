@@ -95,11 +95,16 @@ def build_gateway_app(
     authorize_tool_call: (
         Callable[[str, str, dict[str, Any], str | None], Awaitable[None]] | None
     ) = None,
+    audit_tool_call_failure: (
+        Callable[[str, str, str | None, str | None, str], Awaitable[None]] | None
+    ) = None,
 ) -> Any:
     resource = f"http://{HOST}:{port}/mcp"
     gateway = MCPServer(
         "agentguard-m0-gateway",
-        token_verifier=TaskTokenVerifier(secret=task_token_secret, resource=resource),
+        token_verifier=TaskTokenVerifier(
+            secret=task_token_secret, resource=resource, audience="gateway"
+        ),
         auth=AuthSettings(
             issuer_url=ISSUER,  # type: ignore[arg-type]
             resource_server_url=resource,  # type: ignore[arg-type]
@@ -108,53 +113,73 @@ def build_gateway_app(
         ),
     )
 
+    async def call_downstream(
+        *, task_id: str, actor_id: str | None, tool_name: str, downstream_name: str,
+        arguments: dict[str, Any],
+        client_call_id: str,
+    ) -> Any:
+        try:
+            async with httpx2.AsyncClient(
+                headers={"Authorization": f"Bearer {internal_token}"},
+                timeout=httpx2.Timeout(10.0, read=30.0),
+            ) as http_client:
+                transport = streamable_http_client(downstream_url, http_client=http_client)
+                async with Client(transport) as client:
+                    result = await client.call_tool(downstream_name, arguments)
+            if result.isError:
+                raise RuntimeError("downstream returned an MCP tool error")
+            return result.structured_content
+        except Exception as exc:
+            if audit_tool_call_failure is not None:
+                await audit_tool_call_failure(
+                    task_id, tool_name, actor_id, client_call_id, "downstream_failed"
+                )
+            from security.policy.reasons import PolicyDeniedError, PolicyReason
+
+            raise PolicyDeniedError(PolicyReason.DOWNSTREAM_FAILED.value) from exc
+
     @gateway.tool()
-    async def read_file(path: str) -> dict[str, Any]:
+    async def read_file(path: str, call_id: str) -> dict[str, Any]:
         """Read a workspace file after task-scoped policy authorization."""
         token = get_access_token()
         if token is None:
-            raise RuntimeError("missing authenticated task token")
+            raise RuntimeError("AGENTGUARD_AUTHENTICATION_REQUIRED")
+        arguments = {"path": path, "call_id": call_id}
         if authorize_tool_call is not None:
-            await authorize_tool_call(
-                token.client_id, "read_file", {"path": path}, token.subject
-            )
-        async with httpx2.AsyncClient(
-            headers={"Authorization": f"Bearer {internal_token}"},
-            timeout=httpx2.Timeout(10.0, read=30.0),
-        ) as http_client:
-            transport = streamable_http_client(downstream_url, http_client=http_client)
-            async with Client(transport) as client:
-                result = await client.call_tool("read_file", {"path": path})
-        if result.isError:
-            raise RuntimeError(f"downstream read_file failed: {result.content}")
-        return {
-            "task_id": token.client_id,
-            "subject": token.subject,
-            "downstream": result.structured_content,
-        }
+            await authorize_tool_call(token.client_id, "read_file", arguments, token.subject)
+        downstream = await call_downstream(
+            task_id=token.client_id,
+            actor_id=token.subject,
+            tool_name="read_file",
+            downstream_name="read_file",
+            arguments={"path": path},
+            client_call_id=call_id,
+        )
+        return {"task_id": token.client_id, "subject": token.subject, "downstream": downstream}
 
     @gateway.tool()
-    async def call_echo(text: str) -> dict[str, Any]:
+    async def call_echo(text: str, call_id: str) -> dict[str, Any]:
         """Call the downstream echo tool on behalf of the authenticated task."""
         token = get_access_token()
         if token is None:
-            raise RuntimeError("missing authenticated task token")
+            raise RuntimeError("AGENTGUARD_AUTHENTICATION_REQUIRED")
         if authorize_tool_call is not None:
             await authorize_tool_call(
-                token.client_id, "call_echo", {"text": text}, token.subject
+                token.client_id, "call_echo", {"text": text, "call_id": call_id}, token.subject
             )
-        async with httpx2.AsyncClient(
-            headers={"Authorization": f"Bearer {internal_token}"},
-            timeout=httpx2.Timeout(10.0, read=30.0),
-        ) as http_client:
-            transport = streamable_http_client(downstream_url, http_client=http_client)
-            async with Client(transport) as client:
-                result = await client.call_tool("echo", {"text": text})
+        downstream = await call_downstream(
+            task_id=token.client_id,
+            actor_id=token.subject,
+            tool_name="call_echo",
+            downstream_name="echo",
+            arguments={"text": text},
+            client_call_id=call_id,
+        )
         return {
             "task_id": token.client_id,
             "subject": token.subject,
             "claims_task_id": (token.claims or {}).get("task_id"),
-            "downstream": result.structured_content,
+            "downstream": downstream,
         }
 
     return gateway.streamable_http_app(transport_security=_transport_security(port))
@@ -205,7 +230,20 @@ def build_policy_gateway_app(
     session_factory: Any,
 ) -> Any:
     """Build the gateway with database-backed, fail-closed policy enforcement."""
-    from security.policy.service import build_mcp_authorizer
+    from security.policy.service import build_mcp_authorizer, record_tool_call_failure
+
+    async def build_failure_auditor(
+        task_id: str, tool_name: str, actor_id: str | None,
+        client_call_id: str | None, reason_code: str
+    ) -> None:
+        await record_tool_call_failure(
+            session_factory,
+            task_id=task_id,
+            tool_name=tool_name,
+            actor_id=actor_id,
+            client_call_id=client_call_id,
+            reason_code=reason_code,
+        )
 
     return build_gateway_app(
         port=port,
@@ -213,4 +251,5 @@ def build_policy_gateway_app(
         task_token_secret=task_token_secret,
         internal_token=internal_token,
         authorize_tool_call=build_mcp_authorizer(session_factory),
+        audit_tool_call_failure=build_failure_auditor(session_factory),
     )

@@ -8,41 +8,24 @@ accepts the gateway's internal token.
 from __future__ import annotations
 
 import hmac
-import time
 from typing import Any
 
 import jwt
+
+from app.core.tokens import make_task_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
-
-def make_task_token(
-    *,
-    secret: str,
-    task_id: str,
-    user_id: int = 1,
-    audience: str,
-    issuer: str = "agentguard-api",
-    ttl_seconds: int = 900,
-) -> str:
-    now = int(time.time())
-    payload: dict[str, Any] = {
-        "iss": issuer,
-        "aud": audience,
-        "sub": str(user_id),
-        "task_id": task_id,
-        "scope": "tools:call",
-        "iat": now,
-        "exp": now + ttl_seconds,
-    }
-    return jwt.encode(payload, secret, algorithm="HS256")
 
 
 class TaskTokenVerifier(TokenVerifier):
     """Verify a task-scoped JWT and expose its claims to tool handlers."""
 
-    def __init__(self, *, secret: str, resource: str, issuer: str = "agentguard-api") -> None:
+    def __init__(
+        self, *, secret: str, resource: str, audience: str = "gateway", issuer: str = "agentguard-api"
+    ) -> None:
         self._secret = secret
         self._resource = resource
+        self._audience = audience
         self._issuer = issuer
 
     async def verify_token(self, token: str) -> AccessToken | None:
@@ -51,7 +34,7 @@ class TaskTokenVerifier(TokenVerifier):
                 token,
                 self._secret,
                 algorithms=["HS256"],
-                audience=self._resource,
+                audience=self._audience,
                 issuer=self._issuer,
             )
         except jwt.PyJWTError:

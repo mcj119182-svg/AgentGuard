@@ -18,6 +18,9 @@ class FakeResult:
     def one_or_none(self) -> Any:
         return self._row
 
+    def scalar_one_or_none(self) -> Any:
+        return self._row
+
 
 class FakeSession:
     def __init__(self, row: Any, *, slot_rowcount: int = 1) -> None:
@@ -27,9 +30,12 @@ class FakeSession:
         self.added: list[Any] = []
         self.committed = False
 
-    async def execute(self, _statement: Any) -> FakeResult:
+    async def execute(self, statement: Any) -> FakeResult:
         self.calls += 1
-        if self.calls == 1:
+        sql = str(statement).lower()
+        if "audit_events" in sql:
+            return FakeResult(row=None)  # idempotency lookup
+        if "select" in sql:
             return FakeResult(row=self.row)
         return FakeResult(rowcount=self.slot_rowcount)
 
@@ -46,7 +52,6 @@ def _task_and_authorization() -> tuple[Task, TaskAuthorization]:
         user_id=7,
         template_id="mcp_demo",
         status="queued",
-        max_tool_calls=2,
         tool_call_count=0,
     )
     authorization = TaskAuthorization(
@@ -130,3 +135,36 @@ async def test_completed_task_is_denied() -> None:
     assert not decision.allowed
     assert decision.reason == "task_not_active"
     assert session.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_client_call_id_is_persisted_for_idempotency() -> None:
+    task, authorization = _task_and_authorization()
+    session = FakeSession((task, authorization))
+    decision, _ = await authorize_tool_call(
+        session,
+        task_id="task-1",
+        request=ToolCallRequest("call_echo", "invoke", call_id="client-001"),
+    )
+    assert decision.allowed
+    assert session.added[0].client_call_id == "client-001"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_client_call_id_is_denied() -> None:
+    task, authorization = _task_and_authorization()
+
+    class DuplicateSession(FakeSession):
+        async def execute(self, _statement: Any) -> FakeResult:
+            self.calls += 1
+            return FakeResult(row=123)
+
+    session = DuplicateSession((task, authorization))
+    decision, _ = await authorize_tool_call(
+        session,
+        task_id="task-1",
+        request=ToolCallRequest("call_echo", "invoke", call_id="client-001"),
+    )
+    assert not decision.allowed
+    assert decision.reason_code == "duplicate_call_id"
+    assert session.added[0].client_call_id is None

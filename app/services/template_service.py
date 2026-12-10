@@ -16,6 +16,8 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
+from security.permissions.paths import normalize_relative_path
+
 DEFAULT_TEMPLATES_PATH = Path("config/auth_templates.yaml")
 
 
@@ -38,8 +40,7 @@ class AuthorizationTemplate(BaseModel):
     @classmethod
     def safe_paths(cls, values: list[str]) -> list[str]:
         for value in values:
-            normalized = value.replace("\\", "/")
-            if normalized.startswith("/") or ".." in normalized.split("/"):
+            if normalize_relative_path(value, allow_glob=True) is None:
                 raise ValueError("absolute paths and '..' are not allowed")
         return values
 

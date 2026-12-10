@@ -14,9 +14,9 @@ from app.database.session import create_engine, create_session_factory
 from app.models.audit import AuditEvent
 from app.models.user import User
 from app.services.task_service import create_task
+from app.services.token_service import issue_task_token
 from m0.client import open_client
 from m0.servers import ServerThread, build_downstream_app, build_policy_gateway_app
-from m0.tokens import make_task_token
 
 
 def parse_args() -> argparse.Namespace:
@@ -61,16 +61,11 @@ async def run_demo(username: str) -> None:
                 goal="Read the permitted Alpha project README",
                 template_id="project_report",
             )
-            await session.commit()
             task_id = task.id
-            user_id = user.id
-
-        token = make_task_token(
-            secret=settings.task_token_secret,
-            task_id=task_id,
-            user_id=user_id,
-            audience=settings.gateway_url,
-        )
+            token, _ = await issue_task_token(
+                session, task_id=task_id, user=user, config=settings
+            )
+            await session.commit()
         downstream = ServerThread(
             build_downstream_app(
                 port=downstream_port,
@@ -94,7 +89,7 @@ async def run_demo(username: str) -> None:
 
         async with open_client(settings.gateway_url, token) as client:
             result = await client.call_tool(
-                "read_file", {"path": "projects/alpha/README.md"}
+                "read_file", {"path": "projects/alpha/README.md", "call_id": "demo-read-001"}
             )
         if result.isError:
             raise RuntimeError(f"Gateway denied or failed the demo call: {result.content}")

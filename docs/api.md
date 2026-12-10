@@ -1,7 +1,7 @@
 # AgentGuard V0.1 接口与契约
 
 > 配套：`docs/architecture.md`、`docs/data-model.md`
-> **状态说明：本文包含目标接口契约，不代表全部已实现。当前只有 API Key 认证、`POST /api/v1/tasks` 和 `GET /api/v1/tasks/{id}` 已落地；取消、审批、trace、内部令牌签发等接口尚未实现。**
+> **状态说明：本文包含目标接口契约，不代表全部已实现。当前已落地 API Key 认证、任务创建/查询、任务 JWT 签发、任务审计查询；取消、审批、完整 trace 等接口尚未实现。**
 > 控制面前缀：`/api/v1`；内部接口：`/internal/v1`；MCP 端点：`/mcp`。
 
 ---
@@ -16,7 +16,7 @@
 X-API-Key: <user-api-key>
 ```
 
-- API Key 只存 SHA-256 哈希；种子用户的 Key 从环境变量读取，不写死仓库。
+- API Key 只存由服务端 salt 派生的 HMAC-SHA256 哈希；种子用户的 Key 从环境变量读取，不写死仓库。
 - 角色：
   - `user`：创建/查看自己的任务；
   - `approver`：查看/审批待审批；
@@ -42,7 +42,7 @@ JWT claims：
 ```json
 {
   "iss": "agentguard-api",
-  "aud": "agentguard-gateway",
+  "aud": "gateway",
   "sub": "1",
   "task_id": "0f1c...",
   "template_id": "project_report",
@@ -123,7 +123,33 @@ GET /api/v1/tasks/{task_id}
 
 非任务所有者：`403`（admin 除外）。
 
-### 2.3 取消任务
+### 2.3 获取任务 Gateway Token（已实现）
+
+```http
+GET /api/v1/tasks/{task_id}/token
+X-API-Key: alice-key
+```
+
+任务 owner 或 admin 可签发；JWT 使用 `aud=gateway`，默认 TTL 为 900 秒。响应：
+
+```json
+{
+  "access_token": "<short-lived-jwt>",
+  "token_type": "Bearer",
+  "expires_in": 900
+}
+```
+
+### 2.4 查询任务审计（已实现）
+
+```http
+GET /api/v1/tasks/{task_id}/audit
+X-API-Key: alice-key
+```
+
+仅任务 owner 或 admin 可查。返回该任务的审计事件数组，按 `created_at ASC, id ASC` 排序；包含 `task.created`、`tool.call.allowed`、`tool.call.denied` 和 `tool.call.failed` 等已实现事件类型。
+
+### 2.5 取消任务（未实现）
 
 ```http
 POST /api/v1/tasks/{task_id}/cancel
@@ -133,7 +159,7 @@ POST /api/v1/tasks/{task_id}/cancel
 - 已结束任务：`409 TASK_ALREADY_FINISHED`。
 - 审批中取消：对应 `approvals.status=cancelled`。
 
-### 2.4 完整审计链
+### 2.6 完整审计链（未实现）
 
 ```http
 GET /api/v1/tasks/{task_id}/trace
@@ -195,7 +221,7 @@ GET /api/v1/tasks/{task_id}/trace
 }
 ```
 
-### 2.5 审批列表
+### 2.8 审批列表（未实现）
 
 ```http
 GET /api/v1/approvals?status=pending&task_id={optional}
@@ -222,7 +248,7 @@ GET /api/v1/approvals?status=pending&task_id={optional}
 }
 ```
 
-### 2.6 审批通过 / 拒绝
+### 2.9 审批通过 / 拒绝（未实现）
 
 ```http
 POST /api/v1/approvals/{approval_id}/approve
@@ -261,7 +287,7 @@ POST /api/v1/approvals/{approval_id}/reject
 | 410 | `APPROVAL_EXPIRED` | 超时 |
 | 409 | `TASK_NOT_WAITING_APPROVAL` | 任务状态不符 |
 
-### 2.7 审计事件
+### 2.10 审计事件（目标契约）
 
 ```http
 GET /api/v1/audit/events?task_id={task_id}&limit=200

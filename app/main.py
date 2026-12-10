@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -16,10 +17,12 @@ from app.database.session import dispose_engine, get_session_factory, init_engin
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    if settings.database_url:
-        init_engine(settings.database_url, echo=settings.db_echo)
-    yield
-    await dispose_engine()
+    settings.validate_runtime()
+    init_engine(settings.database_url, echo=settings.db_echo)
+    try:
+        yield
+    finally:
+        await dispose_engine()
 
 
 app = FastAPI(
@@ -27,6 +30,13 @@ app = FastAPI(
     version="0.1.0",
     debug=settings.debug,
     lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
 app.include_router(api_router, prefix=f"{settings.api_prefix}/v1")
 

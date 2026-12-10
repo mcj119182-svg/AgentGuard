@@ -54,7 +54,7 @@ async def test_gateway_proxies_to_downstream_with_task_identity(
 ) -> None:
     token = task_token_factory("m0-task-001")
     async with open_client(mcp_stack["gateway_url"], token) as client:
-        result = await client.call_tool("call_echo", {"text": "hello-m0"})
+        result = await client.call_tool("call_echo", {"text": "hello-m0", "call_id": "m0-echo-001"})
     payload = result.structured_content
     assert payload is not None
     assert _contains(payload, "hello-m0")
@@ -91,7 +91,7 @@ async def test_token_without_task_claim_is_rejected(mcp_stack: dict[str, Any]) -
     now = int(time.time())
     payload = {
         "iss": "agentguard-api",
-        "aud": mcp_stack["gateway_url"],
+        "aud": "gateway",
         "sub": "1",
         "scope": "tools:call",
         "iat": now,
@@ -109,7 +109,7 @@ async def test_expired_token_is_rejected(mcp_stack: dict[str, Any]) -> None:
     token = make_task_token(
         secret=mcp_stack["task_secret"],
         task_id="expired-task",
-        audience=mcp_stack["gateway_url"],
+        audience="gateway",
         ttl_seconds=-1,
     )
     async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as client:

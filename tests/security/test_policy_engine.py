@@ -6,11 +6,11 @@ from dataclasses import dataclass
 
 import pytest
 
-from security.policy.engine import ToolCallRequest, evaluate_tool_call
+from security.policy.engine import SecurityContext, ToolCallRequest, evaluate_tool_call
 
 
-@dataclass
-class Authorization:
+@dataclass(frozen=True)
+class Authorization(SecurityContext):
     allowed_tools: list[str]
     allowed_actions: list[str]
     allowed_paths: list[str]
@@ -255,3 +255,20 @@ def test_database_request_requires_nonempty_fields(authorization: Authorization)
     )
     assert not decision.allowed
     assert decision.reason == "fields_required"
+
+
+def test_shared_path_normalizer_rejects_traversal_and_accepts_policy_globs() -> None:
+    from security.permissions.paths import normalize_relative_path
+
+    assert normalize_relative_path("projects\\alpha\\report.md") == "projects/alpha/report.md"
+    assert normalize_relative_path("projects/../secret.txt") is None
+    assert normalize_relative_path("projects/alpha/**", allow_glob=True) == "projects/alpha/**"
+    assert normalize_relative_path("projects/alpha/**") is None
+
+
+def test_policy_denial_exposes_stable_reason_code() -> None:
+    from security.policy.reasons import PolicyDeniedError
+
+    error = PolicyDeniedError("tool_not_allowed")
+    assert error.reason_code == "tool_not_allowed"
+    assert str(error) == "AGENTGUARD_POLICY_DENIED:tool_not_allowed"

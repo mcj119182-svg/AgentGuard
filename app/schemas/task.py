@@ -16,8 +16,6 @@ class TaskCreate(BaseModel):
 
 
 class TaskOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: str
     status: str
     template_id: str
@@ -54,3 +52,24 @@ class TaskDetail(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     authorization: AuthorizationOut
+
+
+class TaskTokenOut(BaseModel):
+    access_token: str
+    token_type: str = "Bearer"
+    expires_in: int
+
+
+class AuditEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_id: str
+    task_id: str
+    event_type: str
+    actor_type: str
+    actor_id: str | None
+    tool_call_id: str | None
+    client_call_id: str | None
+    payload: dict[str, Any]
+    created_at: datetime

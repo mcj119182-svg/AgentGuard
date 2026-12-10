@@ -86,7 +86,7 @@ def task_token_factory(mcp_stack: dict[str, Any]) -> Any:
         return make_task_token(
             secret=mcp_stack["task_secret"],
             task_id=task_id,
-            audience=audience or mcp_stack["gateway_url"],
+            audience=audience or "gateway",
             ttl_seconds=ttl,
         )
 

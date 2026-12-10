@@ -64,7 +64,6 @@ erDiagram
         char id PK
         bigint user_id FK
         varchar status
-        int max_tool_calls
         int tool_call_count
     }
     task_authorizations {
@@ -148,7 +147,7 @@ erDiagram
 | `display_name` | VARCHAR(128) | NOT NULL | |
 | `email` | VARCHAR(255) | NOT NULL, UNIQUE | 审批人邮箱 |
 | `role` | VARCHAR(32) | NOT NULL, CHECK in (`user`,`approver`,`admin`) | |
-| `api_key_hash` | CHAR(64) | NOT NULL, UNIQUE | SHA-256(api_key)，不存明文 |
+| `api_key_hash` | CHAR(64) | NOT NULL, UNIQUE | HMAC-SHA256(api_key, server_salt)，不存明文 |
 | `is_active` | TINYINT(1) | NOT NULL DEFAULT 1 | |
 | `created_at` | DATETIME(6) | NOT NULL DEFAULT CURRENT_TIMESTAMP(6) | |
 
@@ -169,7 +168,6 @@ erDiagram
 | `template_id` | VARCHAR(64) | NOT NULL | 授权模板 |
 | `goal` | TEXT | NOT NULL | 用户目标原文 |
 | `status` | VARCHAR(32) | NOT NULL, CHECK in (`queued`,`running`,`waiting_approval`,`completed`,`failed`,`cancelled`) | |
-| `max_tool_calls` | INT | NOT NULL DEFAULT 8 | 从模板快照复制 |
 | `tool_call_count` | INT | NOT NULL DEFAULT 0 | Gateway 原子递增 |
 | `worker_id` | VARCHAR(64) | NULL | 租约持有者 |
 | `lease_expires_at` | DATETIME(6) | NULL | Worker 崩溃恢复 |
@@ -388,10 +386,11 @@ step:llm-3 --egress--> tool_call:send_email
 | `actor_type` | VARCHAR(16) | CHECK in (`user`,`agent`,`gateway`,`system`) | |
 | `actor_id` | VARCHAR(64) | NULL | 用户 id / worker id |
 | `tool_call_id` | CHAR(36) | NULL | |
-| `payload` | JSON | NOT NULL | 已脱敏 |
+| `client_call_id` | VARCHAR(64) | NULL | 客户端幂等键；与 task_id 组成唯一约束 |
+| `payload` | JSON | NOT NULL | 当前记录调用上下文；字段级脱敏能力待实现 |
 | `created_at` | DATETIME(6) | NOT NULL | |
 
-索引：`idx_audit_task (task_id, id)`、`idx_audit_type (event_type, created_at)`。
+索引：`idx_audit_task (task_id, id)`、`idx_audit_type (event_type, created_at)`、`uq_audit_task_client_call (task_id, client_call_id)`。
 
 事件类型（V0.1）：
 
