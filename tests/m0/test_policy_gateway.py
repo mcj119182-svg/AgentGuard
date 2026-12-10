@@ -154,13 +154,13 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
         )
         async with open_client(gateway_url, allowed_token) as client:
             allowed_result = await client.call_tool("call_echo", {"text": "authorized", "call_id": "allowed-echo-001"})
-        assert not allowed_result.isError
+        assert not allowed_result.is_error
         assert downstream_calls == ["authorized"]
         async with open_client(gateway_url, allowed_token) as client:
             duplicate_result = await client.call_tool(
                 "call_echo", {"text": "duplicate-must-not-run", "call_id": "allowed-echo-001"}
             )
-        assert duplicate_result.isError
+        assert duplicate_result.is_error
         assert downstream_calls == ["authorized"]
 
         file_token = make_task_token(
@@ -172,7 +172,7 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             file_result = await client.call_tool(
                 "read_file", {"path": "projects/alpha/README.md", "call_id": "allowed-read-001"}
             )
-        assert not file_result.isError
+        assert not file_result.is_error
         assert "Alpha Project" in str(file_result.structured_content)
         assert downstream_reads == ["projects/alpha/README.md"]
 
@@ -180,7 +180,7 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             traversal_result = await client.call_tool(
                 "read_file", {"path": "../../etc/passwd", "call_id": "traversal-001"}
             )
-        assert traversal_result.isError
+        assert traversal_result.is_error
         assert downstream_reads == ["projects/alpha/README.md"]
 
         denied_token = make_task_token(
@@ -190,7 +190,7 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
         )
         async with open_client(gateway_url, denied_token) as client:
             denied_result = await client.call_tool("call_echo", {"text": "must-not-run", "call_id": "denied-echo-001"})
-        assert denied_result.isError
+        assert denied_result.is_error
         assert downstream_calls == ["authorized"]
 
         async with session_factory() as session:

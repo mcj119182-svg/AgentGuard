@@ -126,7 +126,7 @@ def build_gateway_app(
                 transport = streamable_http_client(downstream_url, http_client=http_client)
                 async with Client(transport) as client:
                     result = await client.call_tool(downstream_name, arguments)
-            if result.isError:
+            if result.is_error:
                 raise RuntimeError("downstream returned an MCP tool error")
             return result.structured_content
         except Exception as exc:

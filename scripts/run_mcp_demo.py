@@ -91,7 +91,7 @@ async def run_demo(username: str) -> None:
             result = await client.call_tool(
                 "read_file", {"path": "projects/alpha/README.md", "call_id": "demo-read-001"}
             )
-        if result.isError:
+        if result.is_error:
             raise RuntimeError(f"Gateway denied or failed the demo call: {result.content}")
 
         async with session_factory() as session:
