@@ -45,7 +45,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["app", "agent", "agentguard_mcp", "m0", "security", "audit"]
+packages = ["app", "agent", "agentguard_mcp", "m0", "security", "audit", "scripts"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]

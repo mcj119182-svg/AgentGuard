@@ -1,7 +1,7 @@
 # AgentGuard 设计文档
 
-> 架构已确认；**M0 技术验证完成**（MySQL 8 基线、MCP v2 认证/代理、LangGraph 中断恢复、MySQL 队列、Mock LLM）。
-> **M1 控制面基础进行中**：任务创建/查询、后端授权快照、审计事件、Alembic 0001 已落地；策略/审批/工具执行尚未开始。
+> **当前状态：M0/M1 基础与 M2 策略网关原型已落地。** 当前有任务创建/查询、后端授权快照、MCP Gateway、`call_echo` 与沙箱 `read_file`、默认拒绝策略、调用额度和 allow/deny 审计。
+> 本目录包含目标架构与后续设计；审批、数据库/邮件工具、字段脱敏、数据血缘和完整 Agent Worker 尚未实现。当前可运行范围以根目录 README 为准。
 
 ## 阅读顺序
 
@@ -23,10 +23,10 @@
 
 - **LangGraph 只编排**，不是安全边界。
 - **Gateway 是唯一工具执行入口**，每次调用重新鉴权。
-- **Policy Engine 纯函数**，规则在 YAML，默认拒绝。
+- **Policy Engine 纯函数**，根据任务快照默认拒绝；当前已接入工具/动作/文件路径检查。
 - **MCP 使用真实协议**：Agent → Gateway → MCP Server 全链路 Streamable HTTP；Gateway 同时是 MCP Server 与 MCP Client。
 - **权限由后端模板生成并快照**，模型不能声明权限。
-- **审批绑定参数指纹**，恢复时再次校验；`(task_id, call_id)` 保证幂等。
+- 审批参数指纹、恢复幂等和完整数据血缘是目标设计，尚未实现。
 
 ## 技术基线
 
@@ -34,4 +34,4 @@ Python 3.12+、FastAPI、Pydantic 2、SQLAlchemy 2 + asyncmy、Alembic、MySQL 8
 
 ## 当前仓库状态说明
 
-M0 已把数据库基线替换为 MySQL 8（`mysql+asyncmy` + asyncmy + Alembic），移除 PostgreSQL/Redis 依赖；MCP 包因与官方 `mcp` SDK 重名，已改名为 `agentguard_mcp`。`m0/` 是技术验证代码，M1 起替换为正式业务模块。
+当前代码以 MySQL 8（`mysql+asyncmy` + Alembic）为数据库基线；MCP 包因与官方 `mcp` SDK 重名，已改名为 `agentguard_mcp`。`m0/` 同时承载已验证的 MCP Gateway 原型和早期 LangGraph/队列技术验证；它还不是完整生产级 Agent Runtime。

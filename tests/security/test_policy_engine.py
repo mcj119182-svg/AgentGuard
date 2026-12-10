@@ -31,7 +31,10 @@ def authorization() -> Authorization:
 
 def test_allows_tool_and_action_in_snapshot(authorization: Authorization) -> None:
     decision = evaluate_tool_call(
-        authorization, ToolCallRequest(tool_name="read_file", action="read")
+        authorization,
+        ToolCallRequest(
+            tool_name="read_file", action="read", path="projects/alpha/report.md"
+        ),
     )
     assert decision.allowed is True
     assert decision.reason == "allowed"
@@ -199,3 +202,56 @@ async def test_executor_runs_only_after_policy_commit(monkeypatch: pytest.Monkey
     )
     assert result == "executed"
     assert execution_saw_commit
+
+
+def test_denies_file_tool_when_path_is_missing(authorization: Authorization) -> None:
+    decision = evaluate_tool_call(
+        authorization, ToolCallRequest(tool_name="read_file", action="read")
+    )
+    assert not decision.allowed
+    assert decision.reason == "path_required"
+
+
+def test_denies_database_tool_when_resource_or_fields_are_missing(
+    authorization: Authorization,
+) -> None:
+    decision = evaluate_tool_call(
+        authorization, ToolCallRequest(tool_name="query_database", action="query")
+    )
+    assert not decision.allowed
+    assert decision.reason == "resource_required"
+
+
+def test_denies_email_tool_when_recipient_is_missing(authorization: Authorization) -> None:
+    decision = evaluate_tool_call(
+        authorization, ToolCallRequest(tool_name="send_email", action="send")
+    )
+    assert not decision.allowed
+    assert decision.reason == "recipient_required"
+
+
+def test_malformed_recipient_policy_fails_closed() -> None:
+    malformed = Authorization(
+        allowed_tools=["send_email"],
+        allowed_actions=["send"],
+        allowed_paths=[],
+        allowed_recipients=None,  # type: ignore[arg-type]
+        data_scope={},
+    )
+    decision = evaluate_tool_call(
+        malformed,
+        ToolCallRequest(
+            tool_name="send_email", action="send", recipient="person@example.com"
+        ),
+    )
+    assert not decision.allowed
+    assert decision.reason == "recipient_not_allowed"
+
+
+def test_database_request_requires_nonempty_fields(authorization: Authorization) -> None:
+    decision = evaluate_tool_call(
+        authorization,
+        ToolCallRequest(tool_name="query_database", action="query", resource="projects"),
+    )
+    assert not decision.allowed
+    assert decision.reason == "fields_required"

@@ -1,3 +1,9 @@
+-- Isolated database used by pytest integration tests.
+CREATE DATABASE IF NOT EXISTS agentguard_test
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_0900_ai_ci;
+GRANT ALL PRIVILEGES ON agentguard_test.* TO 'agentguard'@'%';
+
 -- M0 baseline: project demo database. The control database `agentguard`
 -- is created by the MySQL image through MYSQL_DATABASE.
 -- Do NOT put real credentials or real customer data here.

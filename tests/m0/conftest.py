@@ -7,9 +7,13 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from app.core.config import Settings
-from m0.servers import ServerThread, build_downstream_app, build_gateway_app
-from m0.tokens import make_task_token
+
+pytest.importorskip("httpx2", reason="M0 MCP tests require httpx2")
+pytest.importorskip("mcp", reason="M0 MCP tests require the MCP SDK")
+
+from app.core.config import Settings  # noqa: E402
+from m0.servers import ServerThread, build_downstream_app, build_gateway_app  # noqa: E402
+from m0.tokens import make_task_token  # noqa: E402
 
 
 def _free_port() -> int:

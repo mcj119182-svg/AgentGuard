@@ -21,11 +21,12 @@ async def authorize_tool_call(
     request: ToolCallRequest,
     actor_id: str | None = None,
 ) -> tuple[PolicyDecision, str]:
-    """Consume one task call slot, evaluate policy, and append an audit event.
+    """Check policy, atomically reserve quota, and append an audit event.
 
-    Callers must commit the session before executing an allowed tool. The slot
-    update is atomic, so concurrent workers cannot exceed the task limit.
-    Denied attempts also consume a slot and are audited.
+    The caller must commit before performing any downstream side effect. Denied
+    calls are audited but do not consume the task's successful-call quota.
+    Concurrent allowed calls cannot exceed the authorization snapshot's quota
+    because the counter update includes that limit in the SQL predicate.
     """
     call_id = str(uuid.uuid4())
     result = await session.execute(
@@ -38,22 +39,29 @@ async def authorize_tool_call(
     if row is None:
         decision = PolicyDecision(False, "task_not_found")
     else:
-        _task, authorization = row
+        task, authorization = row
         if authorization is None:
             decision = PolicyDecision(False, "authorization_not_found")
+        elif (
+            authorization.user_id != task.user_id
+            or authorization.template_id != task.template_id
+        ):
+            decision = PolicyDecision(False, "authorization_mismatch")
+        elif task.status not in {"queued", "running"}:
+            decision = PolicyDecision(False, "task_not_active")
         else:
-            slot = await session.execute(
-                update(Task)
-                .where(
-                    Task.id == task_id,
-                    Task.tool_call_count < Task.max_tool_calls,
+            decision = evaluate_tool_call(authorization, request)
+            if decision.allowed:
+                slot = await session.execute(
+                    update(Task)
+                    .where(
+                        Task.id == task_id,
+                        Task.tool_call_count < authorization.max_tool_calls,
+                    )
+                    .values(tool_call_count=Task.tool_call_count + 1)
                 )
-                .values(tool_call_count=Task.tool_call_count + 1)
-            )
-            if slot.rowcount != 1:
-                decision = PolicyDecision(False, "tool_call_limit_exceeded")
-            else:
-                decision = evaluate_tool_call(authorization, request)
+                if slot.rowcount != 1:
+                    decision = PolicyDecision(False, "tool_call_limit_exceeded")
 
     session.add(
         AuditEvent(
@@ -97,22 +105,33 @@ async def execute_if_authorized(
 
 def build_mcp_authorizer(
     session_factory: Any,
-) -> Callable[[str, str, dict[str, Any]], Awaitable[None]]:
+) -> Callable[[str, str, dict[str, Any], str | None], Awaitable[None]]:
     """Build a fail-closed authorizer callback for the MCP gateway.
 
-    The mapping is deliberately explicit: a newly exposed MCP tool is denied
-    until its action mapping and a matching backend authorization template exist.
+    Tool names and actions are explicitly mapped. A tool not listed here is
+    denied before any downstream MCP request is made.
     """
-    tool_actions = {"call_echo": "invoke"}
+    tool_actions = {"call_echo": "invoke", "read_file": "read"}
 
-    async def authorize(task_id: str, tool_name: str, arguments: dict[str, Any]) -> None:
+    async def authorize(
+        task_id: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+        actor_id: str | None = None,
+    ) -> None:
         action = tool_actions.get(tool_name)
         if action is None:
             raise PermissionError("tool_not_registered_for_policy")
-        request = ToolCallRequest(tool_name=tool_name, action=action)
+        if not isinstance(arguments, dict):
+            raise PermissionError("invalid_tool_arguments")
+        request = ToolCallRequest(
+            tool_name=tool_name,
+            action=action,
+            path=arguments.get("path") if tool_name == "read_file" else None,
+        )
         async with session_factory() as session:
             decision, _ = await authorize_tool_call(
-                session, task_id=task_id, request=request
+                session, task_id=task_id, request=request, actor_id=actor_id
             )
             await session.commit()
         if not decision.allowed:

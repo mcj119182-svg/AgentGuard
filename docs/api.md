@@ -1,6 +1,7 @@
 # AgentGuard V0.1 接口与契约
 
 > 配套：`docs/architecture.md`、`docs/data-model.md`
+> **状态说明：本文包含目标接口契约，不代表全部已实现。当前只有 API Key 认证、`POST /api/v1/tasks` 和 `GET /api/v1/tasks/{id}` 已落地；取消、审批、trace、内部令牌签发等接口尚未实现。**
 > 控制面前缀：`/api/v1`；内部接口：`/internal/v1`；MCP 端点：`/mcp`。
 
 ---

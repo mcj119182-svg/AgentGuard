@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -23,6 +24,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
 
 from m0.tokens import StaticTokenVerifier, TaskTokenVerifier
+from security.workspace import resolve_workspace_file
 
 ISSUER = "http://agentguard.local"
 HOST = "127.0.0.1"
@@ -36,8 +38,16 @@ def _transport_security(port: int) -> TransportSecuritySettings:
     )
 
 
-def build_downstream_app(*, port: int, internal_token: str) -> Any:
+def build_downstream_app(
+    *,
+    port: int,
+    internal_token: str,
+    workspace_root: str | Path = "docker/workspace",
+    on_echo: Callable[[str], None] | None = None,
+    on_read: Callable[[str], None] | None = None,
+) -> Any:
     resource = f"http://{HOST}:{port}/mcp"
+    root = Path(workspace_root).resolve()
     downstream = MCPServer(
         "agentguard-m0-downstream",
         token_verifier=StaticTokenVerifier(token=internal_token, resource=resource),
@@ -52,7 +62,17 @@ def build_downstream_app(*, port: int, internal_token: str) -> Any:
     @downstream.tool()
     async def echo(text: str) -> dict[str, Any]:
         """Return the text, proving the downstream received the call."""
+        if on_echo is not None:
+            on_echo(text)
         return {"echo": text, "server": "downstream"}
+
+    @downstream.tool()
+    async def read_file(path: str) -> dict[str, Any]:
+        """Read a UTF-8 text file inside the configured read-only workspace."""
+        normalized, target = resolve_workspace_file(root, path)
+        if on_read is not None:
+            on_read(normalized)
+        return {"path": normalized, "content": target.read_text(encoding="utf-8")}
 
     @downstream.tool()
     async def whoami() -> dict[str, Any]:
@@ -72,7 +92,9 @@ def build_gateway_app(
     downstream_url: str,
     task_token_secret: str,
     internal_token: str,
-    authorize_tool_call: Callable[[str, str, dict[str, Any]], Awaitable[None]] | None = None,
+    authorize_tool_call: (
+        Callable[[str, str, dict[str, Any], str | None], Awaitable[None]] | None
+    ) = None,
 ) -> Any:
     resource = f"http://{HOST}:{port}/mcp"
     gateway = MCPServer(
@@ -87,13 +109,40 @@ def build_gateway_app(
     )
 
     @gateway.tool()
+    async def read_file(path: str) -> dict[str, Any]:
+        """Read a workspace file after task-scoped policy authorization."""
+        token = get_access_token()
+        if token is None:
+            raise RuntimeError("missing authenticated task token")
+        if authorize_tool_call is not None:
+            await authorize_tool_call(
+                token.client_id, "read_file", {"path": path}, token.subject
+            )
+        async with httpx2.AsyncClient(
+            headers={"Authorization": f"Bearer {internal_token}"},
+            timeout=httpx2.Timeout(10.0, read=30.0),
+        ) as http_client:
+            transport = streamable_http_client(downstream_url, http_client=http_client)
+            async with Client(transport) as client:
+                result = await client.call_tool("read_file", {"path": path})
+        if result.isError:
+            raise RuntimeError(f"downstream read_file failed: {result.content}")
+        return {
+            "task_id": token.client_id,
+            "subject": token.subject,
+            "downstream": result.structured_content,
+        }
+
+    @gateway.tool()
     async def call_echo(text: str) -> dict[str, Any]:
         """Call the downstream echo tool on behalf of the authenticated task."""
         token = get_access_token()
         if token is None:
             raise RuntimeError("missing authenticated task token")
         if authorize_tool_call is not None:
-            await authorize_tool_call(token.client_id, "call_echo", {"text": text})
+            await authorize_tool_call(
+                token.client_id, "call_echo", {"text": text}, token.subject
+            )
         async with httpx2.AsyncClient(
             headers={"Authorization": f"Bearer {internal_token}"},
             timeout=httpx2.Timeout(10.0, read=30.0),
@@ -141,6 +190,8 @@ class ServerThread:
         raise TimeoutError(f"server on port {self.port} did not start in {timeout}s")
 
     def stop(self) -> None:
+        if self.thread.ident is None:
+            return
         self.server.should_exit = True
         self.thread.join(timeout=5.0)
 

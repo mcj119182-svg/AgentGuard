@@ -1,6 +1,7 @@
 # AgentGuard V0.1 总体架构
 
-> 状态：**架构已确认；M0 技术验证通过**（2026-12-08）
+> 状态：**目标架构设计文档，非当前完整实现说明**。当前可运行范围以仓库根目录 README 的“当前功能清单”为准。
+> 当前 Gateway 接入 `call_echo` 与带目录沙箱的 `read_file`；审批、数据库/邮件工具、数据最小化、血缘和完整 Agent Worker 均属于后续计划。
 > 范围：AgentGuard V0.1 —— 面向 MCP Agent 的运行时安全控制与数据治理平台
 > 本文回答：整体架构、LangGraph / MCP Gateway / Policy Engine / MCP Server 的关系、核心流程、不可绕过性、目录结构、技术基线。
 
