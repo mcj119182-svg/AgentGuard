@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx2
@@ -71,6 +72,7 @@ def build_gateway_app(
     downstream_url: str,
     task_token_secret: str,
     internal_token: str,
+    authorize_tool_call: Callable[[str, str, dict[str, Any]], Awaitable[None]] | None = None,
 ) -> Any:
     resource = f"http://{HOST}:{port}/mcp"
     gateway = MCPServer(
@@ -90,6 +92,8 @@ def build_gateway_app(
         token = get_access_token()
         if token is None:
             raise RuntimeError("missing authenticated task token")
+        if authorize_tool_call is not None:
+            await authorize_tool_call(token.client_id, "call_echo", {"text": text})
         async with httpx2.AsyncClient(
             headers={"Authorization": f"Bearer {internal_token}"},
             timeout=httpx2.Timeout(10.0, read=30.0),
@@ -139,3 +143,23 @@ class ServerThread:
     def stop(self) -> None:
         self.server.should_exit = True
         self.thread.join(timeout=5.0)
+
+
+def build_policy_gateway_app(
+    *,
+    port: int,
+    downstream_url: str,
+    task_token_secret: str,
+    internal_token: str,
+    session_factory: Any,
+) -> Any:
+    """Build the gateway with database-backed, fail-closed policy enforcement."""
+    from security.policy.service import build_mcp_authorizer
+
+    return build_gateway_app(
+        port=port,
+        downstream_url=downstream_url,
+        task_token_secret=task_token_secret,
+        internal_token=internal_token,
+        authorize_tool_call=build_mcp_authorizer(session_factory),
+    )

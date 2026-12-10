@@ -5,9 +5,8 @@
 **面向 MCP Agent 的运行时安全与数据治理平台**
 Runtime Security and Data Governance for MCP Agents
 
-> **当前状态：M0 技术验证完成；M1 控制面基础进行中。**
-> MySQL 8 基线、MCP SDK v2 认证/代理、LangGraph 中断恢复、MySQL 队列、Mock LLM 均已真实运行验证。
-> M1 已落地任务创建/查询、后端授权快照、审计事件、Alembic 0001；策略/审批/工具执行尚未开始。
+> **当前状态：M0 技术验证完成；M1 控制面基础已落地；M2 策略执行首个切片已实现，仍在验证中。**
+> 已有任务授权快照、确定性 Policy Engine、Gateway 授权回调和 allow/deny 审计；完整业务工具链、审批与数据脱敏尚未完成。
 > 详细结果见 [docs/m0-report.md](docs/m0-report.md)。
 
 AgentGuard 不是聊天应用，也不是提示词过滤器。它独立于 Agent，在 MCP 工具真正执行前统一完成：
@@ -59,7 +58,7 @@ flowchart LR
 | 部署 | Docker、Docker Compose、GitHub Actions |
 | 缓存 | V0.1 不引入 Redis，任务队列用 MySQL |
 
-## M1 控制面基础（进行中）
+## M1 控制面基础（已落地）
 
 已落地：
 
@@ -70,7 +69,22 @@ flowchart LR
 - 任务创建事件写入审计表；
 - Alembic `upgrade → downgrade → upgrade` 循环验证通过。
 
-尚未开始：Policy Engine、审批、三个正式 MCP 工具、Agent Runtime 业务循环。
+后续仍需完成：审批、正式业务 MCP 工具、Agent Runtime 业务循环。
+
+
+## M2 Policy Engine 首个切片（本地开发验证中）
+
+本次新增：
+
+- `security/policy/engine.py`：纯函数策略判定；按任务快照检查工具、动作、路径、收件人和字段范围，默认拒绝。
+- `security/policy/service.py`：从数据库读取任务授权快照；原子消耗任务工具调用额度；记录 allow/deny 审计事件。
+- `m0/servers.py`：新增 `build_policy_gateway_app`，将数据库授权器接入 MCP Gateway；策略拒绝会在下游 MCP 调用前终止。
+- `config/auth_templates.yaml`：新增最小 `mcp_demo` 模板，只允许 `call_echo` / `invoke`，最多 5 次。
+- `tests/security/test_policy_engine.py`：覆盖默认拒绝、越权工具/动作、路径穿越、路径范围、收件人、字段范围，以及拒绝时不执行下游。
+
+**验证边界：**当前独立环境已运行策略与单元测试（15 passed）及 Python 编译检查。完整 M0/M1 测试尚未能在此环境运行：项目依赖 `httpx2`、MCP SDK 和 MySQL，而当前运行环境未安装 `httpx2`，且无法联网补装依赖。Ruff 也未能安装，因此不能声称全量 CI 通过。
+
+`build_gateway_app` 保留 M0 兼容模式；只有通过 `build_policy_gateway_app(..., session_factory=...)` 创建的 Gateway 才会强制走数据库策略检查。后续需要补真实 MySQL + MCP 的端到端 allow/deny 集成测试，再把它作为可展示的完整闭环。
 
 ## M0 已验证（2026-12-08）
 

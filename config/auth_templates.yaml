@@ -23,3 +23,11 @@ templates:
       projects: []
       customers: [customer_name, payment_date, amount, card_number, cvv]
     max_tool_calls: 6
+
+  mcp_demo:
+    allowed_tools: [call_echo]
+    allowed_paths: []
+    allowed_actions: [invoke]
+    allowed_recipients: []
+    data_scope: {}
+    max_tool_calls: 5
