@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import threading
 import time
-from pathlib import Path
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -22,9 +22,9 @@ from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
+from security.workspace import resolve_workspace_file
 
 from m0.tokens import StaticTokenVerifier, TaskTokenVerifier
-from security.workspace import resolve_workspace_file
 
 ISSUER = "http://agentguard.local"
 HOST = "127.0.0.1"
@@ -114,7 +114,11 @@ def build_gateway_app(
     )
 
     async def call_downstream(
-        *, task_id: str, actor_id: str | None, tool_name: str, downstream_name: str,
+        *,
+        task_id: str,
+        actor_id: str | None,
+        tool_name: str,
+        downstream_name: str,
         arguments: dict[str, Any],
         client_call_id: str,
     ) -> Any:
@@ -233,8 +237,11 @@ def build_policy_gateway_app(
     from security.policy.service import build_mcp_authorizer, record_tool_call_failure
 
     async def build_failure_auditor(
-        task_id: str, tool_name: str, actor_id: str | None,
-        client_call_id: str | None, reason_code: str
+        task_id: str,
+        tool_name: str,
+        actor_id: str | None,
+        client_call_id: str | None,
+        reason_code: str,
     ) -> None:
         await record_tool_call_failure(
             session_factory,

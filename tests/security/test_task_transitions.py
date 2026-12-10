@@ -3,7 +3,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
 from app.services import task_service
 
 
@@ -22,8 +21,14 @@ class FakeSession:
 @pytest.mark.asyncio
 async def test_task_status_transitions_and_audit(monkeypatch: pytest.MonkeyPatch) -> None:
     task = SimpleNamespace(
-        id="task-1", status="queued", started_at=None, finished_at=None,
-        result_summary=None, error_code=None, error_message=None, worker_id=None,
+        id="task-1",
+        status="queued",
+        started_at=None,
+        finished_at=None,
+        result_summary=None,
+        error_code=None,
+        error_message=None,
+        worker_id=None,
     )
 
     async def fake_get_task(_session: object, _task_id: str) -> object:
@@ -46,8 +51,14 @@ async def test_failed_task_records_error_and_rejects_invalid_transition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     task = SimpleNamespace(
-        id="task-2", status="queued", started_at=None, finished_at=None,
-        result_summary=None, error_code=None, error_message=None, worker_id=None,
+        id="task-2",
+        status="queued",
+        started_at=None,
+        finished_at=None,
+        result_summary=None,
+        error_code=None,
+        error_message=None,
+        worker_id=None,
     )
 
     async def fake_get_task(_session: object, _task_id: str) -> object:
@@ -80,7 +91,7 @@ async def test_downstream_failure_is_written_to_audit() -> None:
         async def commit(self) -> None:
             self.committed = True
 
-        async def __aenter__(self) -> "Session":
+        async def __aenter__(self) -> Session:
             return self
 
         async def __aexit__(self, *_args: object) -> None:

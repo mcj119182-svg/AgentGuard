@@ -6,12 +6,11 @@ import argparse
 import asyncio
 import secrets
 
-from sqlalchemy import select
-
 from app.core.config import get_settings
 from app.core.security import hash_api_key
 from app.database.session import create_engine, create_session_factory
 from app.models.user import User
+from sqlalchemy import select
 
 
 def parse_args() -> argparse.Namespace:

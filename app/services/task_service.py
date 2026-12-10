@@ -113,9 +113,7 @@ async def mark_running(
     return task
 
 
-async def mark_completed(
-    session: AsyncSession, task_id: str, *, result_summary: str
-) -> Task:
+async def mark_completed(session: AsyncSession, task_id: str, *, result_summary: str) -> Task:
     return await _transition(
         session,
         task_id,

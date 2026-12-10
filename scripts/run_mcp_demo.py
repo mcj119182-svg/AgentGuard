@@ -7,8 +7,6 @@ import asyncio
 import json
 from urllib.parse import urlparse
 
-from sqlalchemy import select
-
 from app.core.config import get_settings
 from app.database.session import create_engine, create_session_factory
 from app.models.audit import AuditEvent
@@ -17,6 +15,7 @@ from app.services.task_service import create_task
 from app.services.token_service import issue_task_token
 from m0.client import open_client
 from m0.servers import ServerThread, build_downstream_app, build_policy_gateway_app
+from sqlalchemy import select
 
 
 def parse_args() -> argparse.Namespace:
@@ -52,9 +51,7 @@ async def run_demo(username: str) -> None:
                 await session.execute(select(User).where(User.username == username))
             ).scalar_one_or_none()
             if user is None:
-                raise SystemExit(
-                    f"User '{username}' not found. Run scripts.create_user first."
-                )
+                raise SystemExit(f"User '{username}' not found. Run scripts.create_user first.")
             task = await create_task(
                 session,
                 user=user,
@@ -62,9 +59,7 @@ async def run_demo(username: str) -> None:
                 template_id="project_report",
             )
             task_id = task.id
-            token, _ = await issue_task_token(
-                session, task_id=task_id, user=user, config=settings
-            )
+            token, _ = await issue_task_token(session, task_id=task_id, user=user, config=settings)
             await session.commit()
         downstream = ServerThread(
             build_downstream_app(
@@ -96,12 +91,16 @@ async def run_demo(username: str) -> None:
 
         async with session_factory() as session:
             events = (
-                await session.execute(
-                    select(AuditEvent)
-                    .where(AuditEvent.task_id == task_id)
-                    .order_by(AuditEvent.id)
+                (
+                    await session.execute(
+                        select(AuditEvent)
+                        .where(AuditEvent.task_id == task_id)
+                        .order_by(AuditEvent.id)
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
 
         output = {
             "task_id": task_id,
@@ -109,8 +108,7 @@ async def run_demo(username: str) -> None:
             "tool": "read_file",
             "result": result.structured_content,
             "audit_events": [
-                {"event_type": event.event_type, "payload": event.payload}
-                for event in events
+                {"event_type": event.event_type, "payload": event.payload} for event in events
             ],
         }
         print(json.dumps(output, ensure_ascii=False, indent=2, default=str))

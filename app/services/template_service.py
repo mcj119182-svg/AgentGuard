@@ -15,7 +15,6 @@ from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
-
 from security.permissions.paths import normalize_relative_path
 
 DEFAULT_TEMPLATES_PATH = Path("config/auth_templates.yaml")

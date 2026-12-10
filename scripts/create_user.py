@@ -6,12 +6,11 @@ import argparse
 import asyncio
 import secrets
 
-from sqlalchemy import select
-
 from app.core.config import get_settings
 from app.core.security import hash_api_key
 from app.database.session import create_engine, create_session_factory
 from app.models.user import User
+from sqlalchemy import select
 
 
 def parse_args() -> argparse.Namespace:
@@ -36,9 +35,7 @@ async def create_user(args: argparse.Namespace) -> None:
     try:
         async with factory() as session:
             existing = await session.execute(
-                select(User.id).where(
-                    (User.username == args.username) | (User.email == args.email)
-                )
+                select(User.id).where((User.username == args.username) | (User.email == args.email))
             )
             if existing.scalar_one_or_none() is not None:
                 raise SystemExit("username or email already exists")

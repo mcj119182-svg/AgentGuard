@@ -153,7 +153,9 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             audience="gateway",
         )
         async with open_client(gateway_url, allowed_token) as client:
-            allowed_result = await client.call_tool("call_echo", {"text": "authorized", "call_id": "allowed-echo-001"})
+            allowed_result = await client.call_tool(
+                "call_echo", {"text": "authorized", "call_id": "allowed-echo-001"}
+            )
         assert not allowed_result.is_error
         assert downstream_calls == ["authorized"]
         async with open_client(gateway_url, allowed_token) as client:
@@ -189,16 +191,22 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             audience="gateway",
         )
         async with open_client(gateway_url, denied_token) as client:
-            denied_result = await client.call_tool("call_echo", {"text": "must-not-run", "call_id": "denied-echo-001"})
+            denied_result = await client.call_tool(
+                "call_echo", {"text": "must-not-run", "call_id": "denied-echo-001"}
+            )
         assert denied_result.is_error
         assert downstream_calls == ["authorized"]
 
         async with session_factory() as session:
             events = (
-                await session.execute(
-                    select(AuditEvent).order_by(AuditEvent.created_at, AuditEvent.id)
+                (
+                    await session.execute(
+                        select(AuditEvent).order_by(AuditEvent.created_at, AuditEvent.id)
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
         assert [event.event_type for event in events] == [
             "tool.call.allowed",
             "tool.call.denied",

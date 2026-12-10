@@ -56,7 +56,7 @@ class TaskDetail(BaseModel):
 
 class TaskTokenOut(BaseModel):
     access_token: str
-    token_type: str = "Bearer"
+    token_type: str = "Bearer"  # noqa: S105 - OAuth token type label, not a credential
     expires_in: int
 
 

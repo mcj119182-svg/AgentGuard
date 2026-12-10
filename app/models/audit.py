@@ -15,7 +15,9 @@ from app.models.base import Base
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
-    __table_args__ = (UniqueConstraint("task_id", "client_call_id", name="uq_audit_task_client_call"),)
+    __table_args__ = (
+        UniqueConstraint("task_id", "client_call_id", name="uq_audit_task_client_call"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     event_id: Mapped[str] = mapped_column(

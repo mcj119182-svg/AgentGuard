@@ -38,7 +38,7 @@ def test_audit_and_task_models_reflect_idempotency_and_single_quota_source() -> 
 
     assert "max_tool_calls" not in Task.__table__.columns
     assert "max_tool_calls" in TaskAuthorization.__table__.columns
-    constraints = [constraint for constraint in AuditEvent.__table__.constraints]
+    constraints = list(AuditEvent.__table__.constraints)
     assert any(
         getattr(constraint, "name", None) == "uq_audit_task_client_call"
         for constraint in constraints
@@ -61,8 +61,8 @@ async def test_lifespan_fails_before_startup_when_runtime_secrets_are_missing(
 
 
 def test_cors_middleware_is_attached_to_fastapi_app() -> None:
-    from fastapi.middleware.cors import CORSMiddleware
     from app.main import app
+    from fastapi.middleware.cors import CORSMiddleware
 
     cors = [middleware for middleware in app.user_middleware if middleware.cls is CORSMiddleware]
     assert len(cors) == 1
@@ -73,9 +73,9 @@ def test_cors_middleware_is_attached_to_fastapi_app() -> None:
 async def test_task_token_service_issues_gateway_audience_and_configured_ttl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import jwt
     from types import SimpleNamespace
 
+    import jwt
     from app.services import token_service
     from app.services.token_service import issue_task_token
 
@@ -92,7 +92,10 @@ async def test_task_token_service_issues_gateway_audience_and_configured_ttl(
     )
     user = SimpleNamespace(id=42, role="user")
     token, ttl = await issue_task_token(
-        object(), task_id="task-token-1", user=user, config=config  # type: ignore[arg-type]
+        object(),
+        task_id="task-token-1",
+        user=user,
+        config=config,  # type: ignore[arg-type]
     )
     claims = jwt.decode(token, config.task_token_secret, algorithms=["HS256"], audience="gateway")
     assert claims["task_id"] == "task-token-1"

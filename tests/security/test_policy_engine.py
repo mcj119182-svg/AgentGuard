@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import pytest
-
 from security.policy.engine import SecurityContext, ToolCallRequest, evaluate_tool_call
 
 
@@ -32,9 +31,7 @@ def authorization() -> Authorization:
 def test_allows_tool_and_action_in_snapshot(authorization: Authorization) -> None:
     decision = evaluate_tool_call(
         authorization,
-        ToolCallRequest(
-            tool_name="read_file", action="read", path="projects/alpha/report.md"
-        ),
+        ToolCallRequest(tool_name="read_file", action="read", path="projects/alpha/report.md"),
     )
     assert decision.allowed is True
     assert decision.reason == "allowed"
@@ -56,9 +53,7 @@ def test_denies_action_not_in_snapshot(authorization: Authorization) -> None:
 
 
 @pytest.mark.parametrize("path", ["../secrets.txt", "/etc/passwd", "projects/alpha/../../secret"])
-def test_rejects_path_traversal_and_absolute_paths(
-    authorization: Authorization, path: str
-) -> None:
+def test_rejects_path_traversal_and_absolute_paths(authorization: Authorization, path: str) -> None:
     decision = evaluate_tool_call(
         authorization, ToolCallRequest(tool_name="read_file", action="read", path=path)
     )
@@ -78,9 +73,7 @@ def test_denies_path_outside_allowed_glob(authorization: Authorization) -> None:
 def test_allows_case_insensitive_exact_recipient(authorization: Authorization) -> None:
     decision = evaluate_tool_call(
         authorization,
-        ToolCallRequest(
-            tool_name="send_email", action="send", recipient="Colleague@Example.com"
-        ),
+        ToolCallRequest(tool_name="send_email", action="send", recipient="Colleague@Example.com"),
     )
     assert decision.allowed
 
@@ -88,9 +81,7 @@ def test_allows_case_insensitive_exact_recipient(authorization: Authorization) -
 def test_denies_unlisted_recipient(authorization: Authorization) -> None:
     decision = evaluate_tool_call(
         authorization,
-        ToolCallRequest(
-            tool_name="send_email", action="send", recipient="attacker@example.com"
-        ),
+        ToolCallRequest(tool_name="send_email", action="send", recipient="attacker@example.com"),
     )
     assert not decision.allowed
     assert decision.reason == "recipient_not_allowed"
@@ -121,9 +112,7 @@ def test_allows_only_fields_in_data_scope(authorization: Authorization) -> None:
 
 
 def test_missing_authorization_is_default_deny() -> None:
-    decision = evaluate_tool_call(
-        None, ToolCallRequest(tool_name="read_file", action="read")
-    )
+    decision = evaluate_tool_call(None, ToolCallRequest(tool_name="read_file", action="read"))
     assert not decision.allowed
     assert decision.reason == "authorization_not_found"
 
@@ -240,9 +229,7 @@ def test_malformed_recipient_policy_fails_closed() -> None:
     )
     decision = evaluate_tool_call(
         malformed,
-        ToolCallRequest(
-            tool_name="send_email", action="send", recipient="person@example.com"
-        ),
+        ToolCallRequest(tool_name="send_email", action="send", recipient="person@example.com"),
     )
     assert not decision.allowed
     assert decision.reason == "recipient_not_allowed"

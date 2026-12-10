@@ -45,8 +45,10 @@ def evaluate_tool_call(
     request: ToolCallRequest,
 ) -> PolicyDecision:
     """Evaluate a call against an immutable task authorization snapshot."""
+
     def deny(reason: PolicyReason) -> PolicyDecision:
         return PolicyDecision(False, reason.value)
+
     if authorization is None:
         return deny(PolicyReason.AUTHORIZATION_NOT_FOUND)
     if not isinstance(request.tool_name, str) or not request.tool_name.strip():
@@ -94,9 +96,7 @@ def evaluate_tool_call(
         ):
             return deny(PolicyReason.RECIPIENT_NOT_ALLOWED)
         allowed = {
-            value.casefold()
-            for value in authorization.allowed_recipients
-            if isinstance(value, str)
+            value.casefold() for value in authorization.allowed_recipients if isinstance(value, str)
         }
         if request.recipient.casefold() not in allowed:
             return deny(PolicyReason.RECIPIENT_NOT_ALLOWED)

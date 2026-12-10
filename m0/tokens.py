@@ -8,20 +8,22 @@ accepts the gateway's internal token.
 from __future__ import annotations
 
 import hmac
-from typing import Any
 
 import jwt
-
-from app.core.tokens import make_task_token
+from app.core.tokens import make_task_token as make_task_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
-
 
 
 class TaskTokenVerifier(TokenVerifier):
     """Verify a task-scoped JWT and expose its claims to tool handlers."""
 
     def __init__(
-        self, *, secret: str, resource: str, audience: str = "gateway", issuer: str = "agentguard-api"
+        self,
+        *,
+        secret: str,
+        resource: str,
+        audience: str = "gateway",
+        issuer: str = "agentguard-api",
     ) -> None:
         self._secret = secret
         self._resource = resource

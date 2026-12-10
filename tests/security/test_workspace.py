@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from security.workspace import resolve_workspace_file
 
 
@@ -13,9 +12,7 @@ def test_resolves_file_inside_workspace(tmp_path) -> None:
     target.parent.mkdir(parents=True)
     target.write_text("safe demo content", encoding="utf-8")
 
-    normalized, resolved = resolve_workspace_file(
-        workspace, r"projects\alpha\README.md"
-    )
+    normalized, resolved = resolve_workspace_file(workspace, r"projects\alpha\README.md")
 
     assert normalized == "projects/alpha/README.md"
     assert resolved == target.resolve()

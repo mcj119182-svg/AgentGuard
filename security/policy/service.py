@@ -6,12 +6,12 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from app.models.audit import AuditEvent
+from app.models.task import Task, TaskAuthorization
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.audit import AuditEvent
-from app.models.task import Task, TaskAuthorization
 from security.policy.engine import (
     PolicyDecision,
     SecurityContext,
@@ -81,10 +81,7 @@ async def authorize_tool_call(
         task, authorization = row
         if authorization is None:
             decision = PolicyDecision(False, PolicyReason.AUTHORIZATION_NOT_FOUND.value)
-        elif (
-            authorization.user_id != task.user_id
-            or authorization.template_id != task.template_id
-        ):
+        elif authorization.user_id != task.user_id or authorization.template_id != task.template_id:
             decision = PolicyDecision(False, PolicyReason.AUTHORIZATION_MISMATCH.value)
         elif task.status not in {"queued", "running"}:
             decision = PolicyDecision(False, PolicyReason.TASK_NOT_ACTIVE.value)
@@ -100,9 +97,7 @@ async def authorize_tool_call(
                     .values(tool_call_count=Task.tool_call_count + 1)
                 )
                 if slot.rowcount != 1:
-                    decision = PolicyDecision(
-                        False, PolicyReason.TOOL_CALL_LIMIT_EXCEEDED.value
-                    )
+                    decision = PolicyDecision(False, PolicyReason.TOOL_CALL_LIMIT_EXCEEDED.value)
 
     session.add(
         AuditEvent(
