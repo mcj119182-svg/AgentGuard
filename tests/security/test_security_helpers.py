@@ -14,7 +14,14 @@ def test_api_key_hash_uses_salt_and_constant_time_match_helper() -> None:
 
 
 def test_runtime_validation_rejects_missing_secrets() -> None:
-    settings = Settings(_env_file=None)
+    settings = Settings(
+        _env_file=None,
+        database_url="",
+        task_token_secret="",
+        internal_api_token="",
+        mcp_internal_token="",
+        hash_salt="",
+    )
     with pytest.raises(ValueError, match="database_url"):
         settings.validate_runtime()
 

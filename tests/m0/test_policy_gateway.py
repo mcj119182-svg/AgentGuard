@@ -12,6 +12,8 @@ from m0.client import open_client
 from m0.servers import ServerThread, build_downstream_app, build_policy_gateway_app
 from m0.tokens import make_task_token
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 
 def _free_port() -> int:
@@ -30,6 +32,12 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
 
     engine = create_engine(settings.test_database_url)
     session_factory = create_session_factory(engine)
+    gateway_engine = create_async_engine(
+        settings.test_database_url, poolclass=NullPool, pool_pre_ping=True
+    )
+    gateway_session_factory = async_sessionmaker(
+        gateway_engine, expire_on_commit=False, class_=AsyncSession
+    )
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.drop_all)
         await connection.run_sync(Base.metadata.create_all)
@@ -138,7 +146,7 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
             downstream_url=downstream_url,
             task_token_secret=settings.task_token_secret,
             internal_token=settings.mcp_internal_token,
-            session_factory=session_factory,
+            session_factory=gateway_session_factory,
         ),
         gateway_port,
     )
@@ -223,3 +231,4 @@ async def test_gateway_enforces_task_snapshot_before_downstream_call() -> None:
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.drop_all)
         await engine.dispose()
+        await gateway_engine.dispose()
