@@ -1,0 +1,258 @@
+:root {
+  --ag-bg: #f3f5f9;
+  --ag-surface: #ffffff;
+  --ag-ink: #0f172a;
+  --ag-text: #1e293b;
+  --ag-muted: #64748b;
+  --ag-subtle: #94a3b8;
+  --ag-border: #e2e8f0;
+  --ag-border-strong: #cbd5e1;
+  --ag-primary: #2457d6;
+  --ag-primary-50: #eef3fd;
+  --ag-primary-100: #dbe7fb;
+  --ag-teal: #0d9488;
+  --ag-green: #16a34a;
+  --ag-red: #dc2626;
+  --ag-amber: #d97706;
+  --ag-mono: 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --ag-sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+
+  --el-color-primary: #2457d6;
+  --el-color-primary-light-3: #6689e2;
+  --el-color-primary-light-5: #92abeb;
+  --el-color-primary-light-7: #bdcdf3;
+  --el-color-primary-light-8: #d3ddf7;
+  --el-color-primary-light-9: #e9eefb;
+  --el-color-primary-dark-2: #1d46ab;
+  --el-font-family: var(--ag-sans);
+  --el-text-color-primary: #0f172a;
+  --el-text-color-regular: #334155;
+  --el-border-color: #dbe2ec;
+  --el-border-color-light: #e5eaf2;
+  --el-border-radius-base: 8px;
+  --el-fill-color-light: #f5f7fb;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--ag-bg);
+  color: var(--ag-text);
+  font-family: var(--ag-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin-top: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+code,
+pre {
+  font-family: var(--ag-mono);
+}
+
+button,
+input,
+textarea {
+  font-family: inherit;
+}
+
+::selection {
+  background: rgba(36, 87, 214, 0.16);
+}
+
+/* Shared page primitives */
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: #7c8aa5;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.eyebrow--accent {
+  color: var(--ag-primary);
+}
+
+.page-title {
+  margin: 0;
+  color: var(--ag-ink);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.page-desc {
+  margin: 8px 0 0;
+  color: var(--ag-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ag-card {
+  background: var(--ag-surface);
+  border: 1px solid var(--ag-border);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 12px 32px -24px rgba(15, 23, 42, 0.28);
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.section-title {
+  margin: 0;
+  color: var(--ag-ink);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.raw-json {
+  margin: 10px 0 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+  background: #0f172a;
+  color: #dbe7f5;
+  font-size: 12px;
+  line-height: 1.65;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.empty-value {
+  margin: 0;
+  color: var(--ag-subtle);
+  font-size: 13px;
+}
+
+.mono {
+  font-family: var(--ag-mono);
+}
+
+/* Element Plus refinements */
+.el-button {
+  --el-button-font-weight: 600;
+}
+
+.el-button + .el-button {
+  margin-left: 0;
+}
+
+.el-dialog {
+  --el-dialog-border-radius: 18px;
+  --el-dialog-padding-primary: 24px;
+  overflow: hidden;
+}
+
+.el-dialog__header {
+  margin-right: 0;
+}
+
+.el-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.el-dialog__title {
+  color: var(--ag-ink);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.el-overlay-message-box {
+  padding: 16px;
+}
+
+.el-message-box {
+  --el-messagebox-border-radius: 16px;
+}
+
+.el-form-item__label {
+  color: #334155;
+  font-weight: 600;
+}
+
+.el-tooltip__trigger:focus-visible {
+  outline: 2px solid rgba(36, 87, 214, 0.45);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .page-title {
+    font-size: 24px;
+  }
+
+  .ag-card {
+    border-radius: 16px;
+  }
+
+  .el-dialog {
+    width: calc(100vw - 28px) !important;
+    margin: 5vh auto 0 !important;
+    --el-dialog-padding-primary: 18px;
+  }
+
+  .el-message-box {
+    width: calc(100vw - 32px) !important;
+  }
+}

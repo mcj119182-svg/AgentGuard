@@ -16,6 +16,8 @@ from app.services.token_service import issue_task_token
 from m0.client import open_client
 from m0.servers import ServerThread, build_downstream_app, build_policy_gateway_app
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 
 def parse_args() -> argparse.Namespace:
@@ -43,6 +45,15 @@ async def run_demo(username: str) -> None:
 
     engine = create_engine(settings.database_url, echo=settings.db_echo)
     session_factory = create_session_factory(engine)
+    # The gateway runs in its own thread and event loop. A pooled asyncmy
+    # connection created in the main loop cannot be reused there ("Future
+    # attached to a different loop"), so give the gateway a NullPool engine.
+    gateway_engine = create_async_engine(
+        settings.database_url, poolclass=NullPool, pool_pre_ping=True
+    )
+    gateway_session_factory = async_sessionmaker(
+        gateway_engine, expire_on_commit=False, class_=AsyncSession
+    )
     downstream: ServerThread | None = None
     gateway: ServerThread | None = None
     try:
@@ -75,7 +86,7 @@ async def run_demo(username: str) -> None:
                 downstream_url=settings.downstream_mcp_url,
                 task_token_secret=settings.task_token_secret,
                 internal_token=settings.mcp_internal_token,
-                session_factory=session_factory,
+                session_factory=gateway_session_factory,
             ),
             gateway_port,
         )
@@ -118,6 +129,7 @@ async def run_demo(username: str) -> None:
         if downstream is not None:
             downstream.stop()
         await engine.dispose()
+        await gateway_engine.dispose()
 
 
 def main() -> None:

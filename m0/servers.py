@@ -258,5 +258,5 @@ def build_policy_gateway_app(
         task_token_secret=task_token_secret,
         internal_token=internal_token,
         authorize_tool_call=build_mcp_authorizer(session_factory),
-        audit_tool_call_failure=build_failure_auditor(session_factory),
+        audit_tool_call_failure=build_failure_auditor,
     )
