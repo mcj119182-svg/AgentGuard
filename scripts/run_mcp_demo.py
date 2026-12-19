@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.database.session import create_engine, create_session_factory
 from app.models.audit import AuditEvent
 from app.models.user import User
-from app.services.task_service import create_task
+from app.services.task_service import create_task, mark_running
 from app.services.token_service import issue_task_token
 from m0.client import open_client
 from m0.servers import ServerThread, build_downstream_app, build_policy_gateway_app
@@ -70,6 +70,10 @@ async def run_demo(username: str) -> None:
                 template_id="project_report",
             )
             task_id = task.id
+            # The standalone demo owns this task directly. Marking it running
+            # (without a lease) keeps a background worker from claiming it
+            # while the demo drives the Gateway itself.
+            await mark_running(session, task_id, worker_id="mcp-demo-script")
             token, _ = await issue_task_token(session, task_id=task_id, user=user, config=settings)
             await session.commit()
         downstream = ServerThread(

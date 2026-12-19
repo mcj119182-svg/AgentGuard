@@ -78,6 +78,8 @@ markers = [
     "security: 安全相关测试",
     "m0: M0 技术验证",
     "m1: M1 控制面基础",
+    "worker: 后台 Worker 测试",
+    "real_mcp: 真实 MCP Gateway 与 MCP Server 联调",
 ]
 
 # ---------------------------------------------------------------- coverage

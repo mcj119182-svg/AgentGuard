@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Clock, CopyDocument, Key, Loading, Refresh } from '@element-plus/icons-vue'
@@ -32,6 +32,8 @@ const refreshing = computed(() => detailLoading.value || auditLoading.value)
 let detailSequence = 0
 let auditSequence = 0
 let disposed = false
+let detailPollTimer: number | null = null
+const DETAIL_POLL_INTERVAL_MS = 1500
 
 const tokenDialogVisible = ref(false)
 const tokenLoading = ref(false)
@@ -104,6 +106,25 @@ const quotaStatus = computed<'' | 'success' | 'warning' | 'exception'>(() => {
 const templateName = computed(() => {
   if (!task.value) return ''
   return getTemplateOption(task.value.template_id)?.name ?? ''
+})
+
+const formattedExecutionArguments = computed(() => {
+  const args = task.value?.execution_config?.arguments
+  if (!args) return ''
+  try {
+    return JSON.stringify(args, null, 2)
+  } catch {
+    return String(args)
+  }
+})
+
+const formattedResultPayload = computed(() => {
+  if (!task.value?.result_payload) return ''
+  try {
+    return JSON.stringify(task.value.result_payload, null, 2)
+  } catch {
+    return String(task.value.result_payload)
+  }
 })
 
 watch(tokenExpired, (expired) => {
@@ -199,14 +220,14 @@ async function handleCopyTaskId(): Promise<void> {
   }
 }
 
-async function fetchDetail(): Promise<void> {
+async function fetchDetail(silent = false): Promise<void> {
   const id = taskId.value
   if (!id) return
   const sequence = ++detailSequence
   detailLoading.value = true
   detailError.value = ''
   try {
-    const data = await getTask(id)
+    const data = await getTask(id, { silent })
     if (disposed || sequence !== detailSequence) return
     task.value = data
   } catch (error) {
@@ -220,14 +241,14 @@ async function fetchDetail(): Promise<void> {
   }
 }
 
-async function fetchAudit(): Promise<void> {
+async function fetchAudit(silent = false): Promise<void> {
   const id = taskId.value
   if (!id) return
   const sequence = ++auditSequence
   auditLoading.value = true
   auditError.value = ''
   try {
-    const data = await getTaskAudit(id)
+    const data = await getTaskAudit(id, { silent })
     if (disposed || sequence !== auditSequence) return
     auditEvents.value = Array.isArray(data) ? data : []
   } catch (error) {
@@ -244,6 +265,20 @@ async function fetchAudit(): Promise<void> {
 async function refreshAll(): Promise<void> {
   if (!taskId.value) return
   await Promise.all([fetchDetail(), fetchAudit()])
+}
+
+function isTaskPending(): boolean {
+  return task.value?.status === 'queued' || task.value?.status === 'running'
+}
+
+function startDetailPolling(): void {
+  if (detailPollTimer !== null) return
+  detailPollTimer = window.setInterval(() => {
+    if (disposed || document.hidden) return
+    if (!isTaskPending()) return
+    if (detailLoading.value || auditLoading.value) return
+    void Promise.all([fetchDetail(true), fetchAudit(true)])
+  }, DETAIL_POLL_INTERVAL_MS)
 }
 
 watch(
@@ -268,12 +303,20 @@ watch(
   { immediate: true },
 )
 
+onMounted(() => {
+  startDetailPolling()
+})
+
 onBeforeUnmount(() => {
   disposed = true
   detailSequence += 1
   auditSequence += 1
   tokenSequence += 1
   stopTokenTimer()
+  if (detailPollTimer !== null) {
+    window.clearInterval(detailPollTimer)
+    detailPollTimer = null
+  }
 })
 </script>
 
@@ -391,6 +434,13 @@ onBeforeUnmount(() => {
               <span v-if="templateName">{{ templateName }}</span>
             </div>
           </el-descriptions-item>
+          <el-descriptions-item label="执行工具">
+            <code v-if="task.execution_config" class="execution-tool">{{ task.execution_config.tool_name }}</code>
+            <span v-else class="empty-value">未配置</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="执行尝试">
+            {{ task.attempt_count }} 次
+          </el-descriptions-item>
           <el-descriptions-item label="任务用户">
             <span class="desc-user">#{{ task.user_id }}</span>
           </el-descriptions-item>
@@ -407,11 +457,36 @@ onBeforeUnmount(() => {
             <code v-if="task.error_code" class="error-code">{{ task.error_code }}</code>
             <span v-else class="empty-value">无</span>
           </el-descriptions-item>
+          <el-descriptions-item label="失败原因" :span="2">
+            <p v-if="task.error_message" class="error-message">{{ task.error_message }}</p>
+            <span v-else class="empty-value">无</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="执行参数" :span="2">
+            <pre v-if="task.execution_config" class="execution-args">{{ formattedExecutionArguments }}</pre>
+            <span v-else class="empty-value">任务没有可执行配置</span>
+          </el-descriptions-item>
           <el-descriptions-item label="结果摘要" :span="2">
             <p v-if="task.result_summary" class="result-summary">{{ task.result_summary }}</p>
             <span v-else class="empty-value">暂无结果摘要</span>
           </el-descriptions-item>
         </el-descriptions>
+      </section>
+
+      <section
+        v-if="formattedResultPayload"
+        class="ag-card result-card"
+        aria-labelledby="result-title"
+      >
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">TOOL RESULT</p>
+            <h2 id="result-title" class="section-title">工具执行结果</h2>
+          </div>
+          <el-tag v-if="task.execution_config" type="success" effect="plain" round>
+            {{ task.execution_config.tool_name }}
+          </el-tag>
+        </div>
+        <pre class="result-json">{{ formattedResultPayload }}</pre>
       </section>
 
       <div class="detail-section">
@@ -838,6 +913,56 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--ag-text);
   font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.execution-tool {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ag-primary-50);
+  color: var(--ag-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.error-message {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.execution-args {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.result-card {
+  margin-top: 18px;
+  padding: 24px 26px 26px;
+}
+
+.result-json {
+  max-height: 560px;
+  margin: 16px 0 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12.5px;
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

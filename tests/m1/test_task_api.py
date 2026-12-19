@@ -177,3 +177,105 @@ async def test_cors_preflight_uses_configured_origins(api_env: dict[str, str]) -
         )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+@pytest.mark.m1
+@pytest.mark.integration
+async def test_create_task_accepts_execution_config_and_returns_worker_fields(
+    api_env: dict[str, str],
+) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/api/v1/tasks",
+            headers=_headers(api_env["alice"]),
+            json={
+                "goal": "explicit echo configuration",
+                "template_id": "mcp_demo",
+                "execution_config": {
+                    "tool_name": "call_echo",
+                    "arguments": {"text": "configured-echo"},
+                },
+            },
+        )
+        assert created.status_code == 201, created.text
+        detail = await client.get(
+            f"/api/v1/tasks/{created.json()['id']}",
+            headers=_headers(api_env["alice"]),
+        )
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["status"] == "queued"
+    assert body["execution_config"] == {
+        "tool_name": "call_echo",
+        "arguments": {"text": "configured-echo"},
+    }
+    assert body["attempt_count"] == 0
+    assert body["tool_call_count"] == 0
+    assert body["result_payload"] is None
+    assert body["error_message"] is None
+
+
+@pytest.mark.m1
+@pytest.mark.integration
+async def test_create_task_without_execution_config_uses_template_defaults(
+    api_env: dict[str, str],
+) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        project = await client.post(
+            "/api/v1/tasks",
+            headers=_headers(api_env["alice"]),
+            json={"goal": "read alpha", "template_id": "project_report"},
+        )
+        demo = await client.post(
+            "/api/v1/tasks",
+            headers=_headers(api_env["alice"]),
+            json={"goal": "echo my goal", "template_id": "mcp_demo"},
+        )
+        project_detail = await client.get(
+            f"/api/v1/tasks/{project.json()['id']}",
+            headers=_headers(api_env["alice"]),
+        )
+        demo_detail = await client.get(
+            f"/api/v1/tasks/{demo.json()['id']}",
+            headers=_headers(api_env["alice"]),
+        )
+    assert project_detail.json()["execution_config"] == {
+        "tool_name": "read_file",
+        "arguments": {"path": "projects/alpha/README.md"},
+    }
+    assert demo_detail.json()["execution_config"] == {
+        "tool_name": "call_echo",
+        "arguments": {"text": "echo my goal"},
+    }
+
+
+@pytest.mark.m1
+@pytest.mark.security
+async def test_create_task_rejects_invalid_execution_config(api_env: dict[str, str]) -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        client_call_id = await client.post(
+            "/api/v1/tasks",
+            headers=_headers(api_env["alice"]),
+            json={
+                "goal": "cannot choose call_id",
+                "template_id": "mcp_demo",
+                "execution_config": {
+                    "tool_name": "call_echo",
+                    "arguments": {"text": "x", "call_id": "attacker-chosen"},
+                },
+            },
+        )
+        unsupported = await client.post(
+            "/api/v1/tasks",
+            headers=_headers(api_env["alice"]),
+            json={
+                "goal": "unsupported tool",
+                "template_id": "mcp_demo",
+                "execution_config": {"tool_name": "shell_exec", "arguments": {}},
+            },
+        )
+    assert client_call_id.status_code == 422
+    assert unsupported.status_code == 422

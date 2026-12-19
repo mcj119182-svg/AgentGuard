@@ -32,7 +32,12 @@ def test_rejects_symlink_escape(tmp_path) -> None:
     outside = tmp_path / "outside.txt"
     workspace.mkdir()
     outside.write_text("secret", encoding="utf-8")
-    (workspace / "link.txt").symlink_to(outside)
+    try:
+        (workspace / "link.txt").symlink_to(outside)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("current Windows account lacks symlink privilege")
+        raise
 
     with pytest.raises(PermissionError, match="workspace_path_out_of_bounds"):
         resolve_workspace_file(workspace, "link.txt")

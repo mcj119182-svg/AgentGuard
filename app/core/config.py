@@ -56,6 +56,14 @@ class Settings(BaseSettings):
     # Filesystem sandbox root for the demo MCP server.
     workspace_root: str = "."
 
+    # Background worker
+    worker_id: str = ""
+    worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    worker_lease_seconds: float = Field(default=60.0, gt=0)
+    worker_heartbeat_interval_seconds: float = Field(default=15.0, gt=0)
+    worker_execution_timeout_seconds: float = Field(default=45.0, gt=0)
+    worker_max_attempts: int = Field(default=3, ge=1)
+
     # CORS (control plane)
     allowed_origins: list[str] = ["http://localhost:3000"]
 

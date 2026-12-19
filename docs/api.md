@@ -69,8 +69,12 @@ Content-Type: application/json
 X-API-Key: alice-key
 
 {
-  "goal": "阅读 alpha 项目说明，查询项目进度，整理简报发给同事",
-  "template_id": "project_report"
+  "goal": "回显这条演示消息",
+  "template_id": "mcp_demo",
+  "execution_config": {
+    "tool_name": "call_echo",
+    "arguments": {"text": "hello"}
+  }
 }
 ```
 
@@ -79,6 +83,8 @@ X-API-Key: alice-key
 - 请求体**不允许**出现 `allowed_tools/allowed_paths/allowed_recipients/data_scope`；出现即 422。
 - `template_id` 必须存在于后端模板；模板决定全部权限。
 - `goal` 长度 1–4000。
+- `execution_config` 可选：`tool_name` 仅支持 `call_echo`（参数仅 `text`，最长 4000）或 `read_file`（参数仅 `path`，非空、最长 2048）；未知工具/参数（包括客户端自传 `call_id`）返回 422。它只描述要执行的工具，不携带任何授权字段；权限仍只由 Gateway 读取授权快照判定。
+- 省略 `execution_config` 时服务端为兼容旧客户端生成默认配置：`mcp_demo → call_echo(text=goal)`，`project_report → read_file(path=projects/alpha/README.md)`；`payment_audit` 暂无可执行工具，Worker 会记录 `execution_config_missing` 失败。
 
 响应 `201`：
 
@@ -109,7 +115,12 @@ GET /api/v1/tasks/{task_id}
   "status": "waiting_approval",
   "tool_call_count": 2,
   "max_tool_calls": 8,
+  "attempt_count": 1,
+  "execution_config": {"tool_name": "call_echo", "arguments": {"text": "hello"}},
   "result_summary": null,
+  "result_payload": null,
+  "error_code": null,
+  "error_message": null,
   "created_at": "...",
   "started_at": "...",
   "finished_at": null,

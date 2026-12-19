@@ -169,7 +169,9 @@ erDiagram
 | `goal` | TEXT | NOT NULL | 用户目标原文 |
 | `status` | VARCHAR(32) | NOT NULL, CHECK in (`queued`,`running`,`waiting_approval`,`completed`,`failed`,`cancelled`) | |
 | `tool_call_count` | INT | NOT NULL DEFAULT 0 | Gateway 原子递增 |
-| `worker_id` | VARCHAR(64) | NULL | 租约持有者 |
+| `attempt_count` | INT | NOT NULL DEFAULT 0 | Worker 领取次数，用于租约过期重试上限 |
+| `execution_config` | JSON | NULL | Worker 最小执行配置：`{"tool_name": "...", "arguments": {...}}`；旧客户端省略时服务端按模板生成默认值 |
+| `worker_id` | VARCHAR(64) | NULL | 租约持有者（完成任务后保留最后执行者，重新排队时清空） |
 | `lease_expires_at` | DATETIME(6) | NULL | Worker 崩溃恢复 |
 | `result_summary` | TEXT | NULL | 脱敏后的最终答复 |
 | `result_payload` | JSON | NULL | 结构化结果/拒绝摘要 |
@@ -461,7 +463,9 @@ step:llm-3 --egress--> tool_call:send_email
 ```mermaid
 stateDiagram-v2
     [*] --> queued: 创建任务 + 授权快照
-    queued --> running: Worker 领取
+    queued --> running: Worker 原子领取（SKIP LOCKED + lease）
+    running --> queued: 租约过期且 attempt_count < max_attempts
+    running --> failed: 租约过期且尝试次数耗尽（lease_expired）
     running --> waiting_approval: Gateway 返回 approval_required
     waiting_approval --> queued: 审批通过/拒绝，等待恢复
     running --> completed: 正常结束/拒绝后结束

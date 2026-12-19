@@ -18,3 +18,5 @@ docs/
 tests/
 *.md
 !README.md
+frontend/
+.runtime/

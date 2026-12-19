@@ -1,8 +1,14 @@
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed'
+export type SupportedToolName = 'call_echo' | 'read_file'
 
 export interface TaskCreateRequest {
   goal: string
   template_id: string
+}
+
+export interface TaskExecutionConfig {
+  tool_name: SupportedToolName
+  arguments: Record<string, unknown>
 }
 
 export interface TaskCreatedResponse {
@@ -34,8 +40,12 @@ export interface TaskDetail {
   template_id: string
   max_tool_calls: number
   tool_call_count: number
+  attempt_count: number
+  execution_config: TaskExecutionConfig | null
   result_summary: string | null
+  result_payload: Record<string, unknown> | null
   error_code: string | null
+  error_message: string | null
   created_at: string
   started_at: string | null
   finished_at: string | null

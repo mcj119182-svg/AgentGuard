@@ -24,6 +24,8 @@ const statusById = ref<Record<string, RowStatusState>>({})
 const syncing = ref(false)
 let syncSequence = 0
 let disposed = false
+let statusPollTimer: number | null = null
+const STATUS_POLL_INTERVAL_MS = 2000
 
 const createVisible = ref(false)
 const submitting = ref(false)
@@ -77,6 +79,23 @@ function isLongGoal(goal: string): boolean {
   return goal.replace(/\s+/g, ' ').trim().length > 40
 }
 
+function hasPendingTask(): boolean {
+  return taskStore.localTasks.some((task) => {
+    const state = statusById.value[task.id]
+    return !state || state.status === 'queued' || state.status === 'running'
+  })
+}
+
+function startStatusPolling(): void {
+  if (statusPollTimer !== null) return
+  statusPollTimer = window.setInterval(() => {
+    if (disposed || document.hidden || syncing.value) return
+    if (hasPendingTask()) {
+      void syncStatuses()
+    }
+  }, STATUS_POLL_INTERVAL_MS)
+}
+
 async function syncStatuses(): Promise<void> {
   const sequence = ++syncSequence
   const ids = taskStore.localTasks.map((task) => task.id)
@@ -92,7 +111,7 @@ async function syncStatuses(): Promise<void> {
   const results = await Promise.all(
     ids.map(async (id) => {
       try {
-        const detail = await getTask(id)
+        const detail = await getTask(id, { silent: true })
         return { id, state: { status: detail.status, error: null } as RowStatusState }
       } catch (error) {
         return { id, state: { status: null, error: getErrorMessage(error) } as RowStatusState }
@@ -172,6 +191,7 @@ async function handleCreateSubmit(): Promise<void> {
     }
     createVisible.value = false
     ElMessage.success('任务创建成功')
+    startStatusPolling()
     void syncStatuses()
   } catch (error) {
     createError.value = getErrorMessage(error)
@@ -213,12 +233,17 @@ async function handleDelete(row: LocalTaskRecord): Promise<void> {
 }
 
 onMounted(() => {
+  startStatusPolling()
   void syncStatuses()
 })
 
 onBeforeUnmount(() => {
   disposed = true
   syncSequence += 1
+  if (statusPollTimer !== null) {
+    window.clearInterval(statusPollTimer)
+    statusPollTimer = null
+  }
 })
 </script>
 
@@ -406,6 +431,7 @@ onBeforeUnmount(() => {
             <el-tag type="info" effect="plain" round size="small">服务端锁定</el-tag>
           </div>
           <p>{{ selectedTemplate.summary }}</p>
+          <p class="template-preview__execution">{{ selectedTemplate.executionHint }}</p>
         </template>
         <p v-else class="template-preview__placeholder">
           选择模板后，这里会显示该模板的说明。实际权限由后端模板快照决定，不能通过任务请求自行填写。
@@ -736,6 +762,13 @@ onBeforeUnmount(() => {
   color: var(--ag-muted);
   font-size: 12.5px;
   line-height: 1.7;
+}
+
+.template-preview .template-preview__execution {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #dbe3ee;
+  color: #475569;
 }
 
 .template-preview__placeholder {

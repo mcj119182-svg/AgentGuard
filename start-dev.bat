@@ -1,55 +1,83 @@
 @echo off
-chcp 936 >nul
-title AgentGuard Æô¶¯Æ÷
+chcp 65001 >nul
+title AgentGuard å¯åŠ¨å™¨
 setlocal
 
 set "PATH=%PATH%;C:\Program Files\nodejs"
+set "FORCE_REBUILD=0"
+if /i "%~1"=="rebuild" set "FORCE_REBUILD=1"
 cd /d D:\agentguard
 
 echo.
 echo ============================================
-echo    AgentGuard ±¾µØ¿ª·¢»·¾³
+echo    AgentGuard æœ¬åœ°å¼€å‘ç¯å¢ƒ
 echo ============================================
 echo.
 
-echo [1/4] ¼ì²é Docker Desktop ...
+echo [1/6] æ£€æŸ¥ Docker Desktop ...
 docker info >nul 2>&1
 if errorlevel 1 goto no_docker
-echo        OK - Docker ÔËĞĞÖĞ
+echo        OK - Docker è¿è¡Œä¸­
 echo.
 
-echo [2/4] Æô¶¯ MySQL ÈİÆ÷ ...
+echo [2/6] å¯åŠ¨ MySQL å®¹å™¨ ...
 docker compose up -d mysql >nul 2>&1
 if errorlevel 1 goto no_mysql
 docker ps --filter "name=agentguard-mysql" --format "{{.Names}}" | findstr /c:"agentguard-mysql" >nul
 if errorlevel 1 goto no_mysql
-echo        OK - MySQL ÔËĞĞÖĞ  (127.0.0.1:3307)
+echo        OK - MySQL è¿è¡Œä¸­  (127.0.0.1:3307)
 echo.
 
-echo [3/4] ºó¶Ë API ...
+echo [3/6] å¯åŠ¨ Gateway / MCP Server / Worker å®¹å™¨ ...
+set "NEED_BUILD=0"
+if "%FORCE_REBUILD%"=="1" set "NEED_BUILD=1"
+docker image inspect agentguard:local >nul 2>&1
+if errorlevel 1 set "NEED_BUILD=1"
+if "%NEED_BUILD%"=="1" (
+    echo        æ­£åœ¨æ„å»ºé•œåƒï¼ˆé¦–æ¬¡è¿è¡Œæˆ– rebuild æ—¶éœ€è¦å‡ åˆ†é’Ÿï¼‰...
+    docker compose build gateway
+    if errorlevel 1 goto no_worker
+) else (
+    echo        é•œåƒå·²å­˜åœ¨ï¼Œè·³è¿‡æ„å»ºï¼ˆä¾èµ–æ”¹åŠ¨åè¿è¡Œ: start-dev.bat rebuildï¼‰
+)
+docker compose up -d gateway mcp-server worker >nul 2>&1
+if errorlevel 1 goto no_worker
+echo        OK - Gateway / MCP Server / Worker å·²å¯åŠ¨
+echo.
+
+echo [4/6] åˆå§‹åŒ–æ•°æ®åº“ç»“æ„ï¼ˆAlembic è¿ç§»ï¼‰...
+docker compose exec -T worker alembic upgrade head >nul 2>&1
+if errorlevel 1 (
+    echo        è­¦å‘Š - è¿ç§»æ‰§è¡ŒæœªæˆåŠŸï¼Œé¦–æ¬¡è¿è¡Œè¯·æ‰‹åŠ¨æ‰§è¡Œ: docker compose exec worker alembic upgrade head
+) else (
+    echo        OK - æ•°æ®åº“å·²åˆ°æœ€æ–°ç‰ˆæœ¬
+)
+echo.
+
+echo [5/6] åç«¯ API ...
 netstat -ano | findstr /c:":8000 " | findstr /c:"LISTENING" >nul
 if errorlevel 1 (
-    echo        ÕıÔÚ´ò¿ªĞÂ´°¿Ú ...
+    echo        æ­£åœ¨æ‰“å¼€æ–°çª—å£ ...
     start "AgentGuard-API" cmd /k "cd /d D:\agentguard && .venv\Scripts\activate.bat && uvicorn app.main:app --reload --port 8000"
 ) else (
-    echo        8000 ÒÑÔÚ¼àÌı£¬Ìø¹ı
+    echo        8000 å·²åœ¨ç›‘å¬ï¼Œè·³è¿‡
 )
 echo.
 
-echo [4/4] Ç°¶Ë Vite ...
+echo [6/6] å‰ç«¯ Vite ...
 netstat -ano | findstr /c:":5173 " | findstr /c:"LISTENING" >nul
 if errorlevel 1 (
-    echo        ÕıÔÚ´ò¿ªĞÂ´°¿Ú ...
+    echo        æ­£åœ¨æ‰“å¼€æ–°çª—å£ ...
     start "AgentGuard-WEB" cmd /k "cd /d D:\agentguard\frontend && npm run dev"
 ) else (
-    echo        5173 ÒÑÔÚ¼àÌı£¬Ìø¹ı
+    echo        5173 å·²åœ¨ç›‘å¬ï¼Œè·³è¿‡
 )
 echo.
 
-echo µÈ´ı·şÎñ¾ÍĞ÷ ...
+echo ç­‰å¾…æœåŠ¡å°±ç»ª ...
 set /a tries=0
 :waitloop
-timeout /t 2 /nobreak >nul
+ping -n 3 127.0.0.1 >nul
 set /a tries+=1
 netstat -ano | findstr /c:":8000 " | findstr /c:"LISTENING" >nul
 if errorlevel 1 goto wait_next
@@ -59,33 +87,42 @@ goto ready
 
 :wait_next
 if %tries% lss 15 goto waitloop
-echo        µÈ´ı³¬Ê±£¬Çë²é¿´ĞÂ´°¿ÚÀïµÄ±¨´íĞÅÏ¢¡£
+echo        ç­‰å¾…è¶…æ—¶ï¼Œè¯·æŸ¥çœ‹æ–°çª—å£é‡Œçš„æŠ¥é”™ä¿¡æ¯ã€‚
 
 :ready
 echo.
 echo ============================================
-echo    Ç°¶ËÒ³Ãæ : http://localhost:5173
-echo    ½Ó¿ÚÎÄµµ : http://127.0.0.1:8000/docs
+echo    å‰ç«¯é¡µé¢ : http://localhost:5173
+echo    æ¥å£æ–‡æ¡£ : http://127.0.0.1:8000/docs
 echo ============================================
 echo.
-echo ×¢Òâ: ±êÌâÎª AgentGuard-API ºÍ AgentGuard-WEB µÄÁ½¸öºÚ´°¿Ú²»Òª¹Ø¡£
+echo æ³¨æ„: æ ‡é¢˜ä¸º AgentGuard-API å’Œ AgentGuard-WEB çš„ä¸¤ä¸ªé»‘çª—å£ä¸è¦å…³ã€‚
+echo ä»»åŠ¡æ‰§è¡Œé“¾è·¯ç”± Gateway / MCP Server / Worker å®¹å™¨æä¾›ï¼Œå¯ç”¨ docker compose logs -f worker æŸ¥çœ‹ã€‚
 echo.
 start "" http://localhost:5173
 pause
 exit /b 0
 
+:no_worker
+echo.
+echo   [å¤±è´¥] Gateway / MCP Server / Worker å®¹å™¨æ²¡èƒ½å¯åŠ¨ã€‚
+echo   æ‰‹åŠ¨æ‰§è¡Œè¿™æ¡å‘½ä»¤çœ‹è¯¦ç»†æŠ¥é”™: docker compose up --build gateway mcp-server worker
+echo.
+pause
+exit /b 1
+
 :no_docker
 echo.
-echo   [Ê§°Ü] Docker Desktop Ã»ÓĞÔËĞĞ¡£
-echo   ÇëÏÈ´ò¿ª Docker Desktop£¬µÈ×´Ì¬±ä³É engine running ºóÔÙË«»÷±¾½Å±¾¡£
+echo   [å¤±è´¥] Docker Desktop æ²¡æœ‰è¿è¡Œã€‚
+echo   è¯·å…ˆæ‰“å¼€ Docker Desktopï¼Œç­‰çŠ¶æ€å˜æˆ engine running åå†åŒå‡»æœ¬è„šæœ¬ã€‚
 echo.
 pause
 exit /b 1
 
 :no_mysql
 echo.
-echo   [Ê§°Ü] MySQL ÈİÆ÷Ã»ÄÜÆô¶¯¡£
-echo   ÊÖ¶¯Ö´ĞĞÕâÌõÃüÁî¿´ÏêÏ¸±¨´í: docker compose up mysql
+echo   [å¤±è´¥] MySQL å®¹å™¨æ²¡èƒ½å¯åŠ¨ã€‚
+echo   æ‰‹åŠ¨æ‰§è¡Œè¿™æ¡å‘½ä»¤çœ‹è¯¦ç»†æŠ¥é”™: docker compose up mysql
 echo.
 pause
 exit /b 1

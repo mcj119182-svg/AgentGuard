@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,9 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from security.policy.reasons import PolicyDeniedError
 from security.workspace import resolve_workspace_file
 
 from m0.tokens import StaticTokenVerifier, TaskTokenVerifier
@@ -30,11 +32,25 @@ ISSUER = "http://agentguard.local"
 HOST = "127.0.0.1"
 
 
-def _transport_security(port: int) -> TransportSecuritySettings:
+def _transport_security(
+    port: int,
+    extra_hosts: Sequence[str] = (),
+) -> TransportSecuritySettings:
     host = f"{HOST}:{port}"
+    allowed_hosts = [host, HOST, "localhost", f"localhost:{port}"]
+    allowed_origins = [f"http://{HOST}:{port}", "http://localhost"]
+    for extra in extra_hosts:
+        value = extra.strip()
+        if not value:
+            continue
+        if value not in allowed_hosts:
+            allowed_hosts.append(value)
+        origin = f"http://{value}"
+        if origin not in allowed_origins:
+            allowed_origins.append(origin)
     return TransportSecuritySettings(
-        allowed_hosts=[host, HOST, "localhost", f"localhost:{port}"],
-        allowed_origins=[f"http://{HOST}:{port}", "http://localhost"],
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
     )
 
 
@@ -45,8 +61,10 @@ def build_downstream_app(
     workspace_root: str | Path = "docker/workspace",
     on_echo: Callable[[str], None] | None = None,
     on_read: Callable[[str], None] | None = None,
+    resource_url: str | None = None,
+    allowed_hosts: Sequence[str] = (),
 ) -> Any:
-    resource = f"http://{HOST}:{port}/mcp"
+    resource = resource_url or f"http://{HOST}:{port}/mcp"
     root = Path(workspace_root).resolve()
     downstream = MCPServer(
         "agentguard-m0-downstream",
@@ -83,7 +101,9 @@ def build_downstream_app(
             "subject": token.subject if token else None,
         }
 
-    return downstream.streamable_http_app(transport_security=_transport_security(port))
+    return downstream.streamable_http_app(
+        transport_security=_transport_security(port, allowed_hosts)
+    )
 
 
 def build_gateway_app(
@@ -98,8 +118,10 @@ def build_gateway_app(
     audit_tool_call_failure: (
         Callable[[str, str, str | None, str | None, str], Awaitable[None]] | None
     ) = None,
+    resource_url: str | None = None,
+    allowed_hosts: Sequence[str] = (),
 ) -> Any:
-    resource = f"http://{HOST}:{port}/mcp"
+    resource = resource_url or f"http://{HOST}:{port}/mcp"
     gateway = MCPServer(
         "agentguard-m0-gateway",
         token_verifier=TaskTokenVerifier(
@@ -149,16 +171,19 @@ def build_gateway_app(
         if token is None:
             raise RuntimeError("AGENTGUARD_AUTHENTICATION_REQUIRED")
         arguments = {"path": path, "call_id": call_id}
-        if authorize_tool_call is not None:
-            await authorize_tool_call(token.client_id, "read_file", arguments, token.subject)
-        downstream = await call_downstream(
-            task_id=token.client_id,
-            actor_id=token.subject,
-            tool_name="read_file",
-            downstream_name="read_file",
-            arguments={"path": path},
-            client_call_id=call_id,
-        )
+        try:
+            if authorize_tool_call is not None:
+                await authorize_tool_call(token.client_id, "read_file", arguments, token.subject)
+            downstream = await call_downstream(
+                task_id=token.client_id,
+                actor_id=token.subject,
+                tool_name="read_file",
+                downstream_name="read_file",
+                arguments={"path": path},
+                client_call_id=call_id,
+            )
+        except PolicyDeniedError as exc:
+            raise ToolError(str(exc)) from exc
         return {"task_id": token.client_id, "subject": token.subject, "downstream": downstream}
 
     @gateway.tool()
@@ -167,18 +192,21 @@ def build_gateway_app(
         token = get_access_token()
         if token is None:
             raise RuntimeError("AGENTGUARD_AUTHENTICATION_REQUIRED")
-        if authorize_tool_call is not None:
-            await authorize_tool_call(
-                token.client_id, "call_echo", {"text": text, "call_id": call_id}, token.subject
+        try:
+            if authorize_tool_call is not None:
+                await authorize_tool_call(
+                    token.client_id, "call_echo", {"text": text, "call_id": call_id}, token.subject
+                )
+            downstream = await call_downstream(
+                task_id=token.client_id,
+                actor_id=token.subject,
+                tool_name="call_echo",
+                downstream_name="echo",
+                arguments={"text": text},
+                client_call_id=call_id,
             )
-        downstream = await call_downstream(
-            task_id=token.client_id,
-            actor_id=token.subject,
-            tool_name="call_echo",
-            downstream_name="echo",
-            arguments={"text": text},
-            client_call_id=call_id,
-        )
+        except PolicyDeniedError as exc:
+            raise ToolError(str(exc)) from exc
         return {
             "task_id": token.client_id,
             "subject": token.subject,
@@ -186,7 +214,7 @@ def build_gateway_app(
             "downstream": downstream,
         }
 
-    return gateway.streamable_http_app(transport_security=_transport_security(port))
+    return gateway.streamable_http_app(transport_security=_transport_security(port, allowed_hosts))
 
 
 class ServerThread:
@@ -232,6 +260,8 @@ def build_policy_gateway_app(
     task_token_secret: str,
     internal_token: str,
     session_factory: Any,
+    resource_url: str | None = None,
+    allowed_hosts: Sequence[str] = (),
 ) -> Any:
     """Build the gateway with database-backed, fail-closed policy enforcement."""
     from security.policy.service import build_mcp_authorizer, record_tool_call_failure
@@ -259,4 +289,6 @@ def build_policy_gateway_app(
         internal_token=internal_token,
         authorize_tool_call=build_mcp_authorizer(session_factory),
         audit_tool_call_failure=build_failure_auditor,
+        resource_url=resource_url,
+        allowed_hosts=allowed_hosts,
     )

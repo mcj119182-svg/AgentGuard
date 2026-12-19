@@ -1,7 +1,17 @@
 name: agentguard
 
-# M0 baseline: MySQL 8 only. API / worker / gateway / MCP server are added in M9.
-# The host port is 3307 to avoid clashing with a locally installed MySQL on 3306.
+# Compose baseline: MySQL is required; gateway / mcp-server / worker use the
+# existing application code and keep all Gateway security checks in place.
+# The host MySQL port is 3307 to avoid clashing with a local MySQL on 3306.
+#
+# Run `alembic upgrade head` before starting the worker on a fresh database.
+
+x-agentguard-app: &agentguard-app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: agentguard:local
+
 services:
   mysql:
     image: mysql:8.0
@@ -26,7 +36,86 @@ services:
       timeout: 5s
       retries: 20
       start_period: 20s
+    networks:
+      - control
     restart: unless-stopped
+
+  mcp-server:
+    <<: *agentguard-app
+    container_name: agentguard-mcp-server
+    command: ["python", "-m", "uvicorn", "m0.downstream_service:app", "--host", "0.0.0.0", "--port", "8082"]
+    env_file:
+      - .env
+    environment:
+      AGENTGUARD_DOWNSTREAM_MCP_URL: http://mcp-server:8082/mcp
+      AGENTGUARD_WORKSPACE_ROOT: /workspace
+    volumes:
+      - ./docker/workspace:/workspace:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 8082), 2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      - mcp_internal
+    restart: unless-stopped
+
+  gateway:
+    <<: *agentguard-app
+    container_name: agentguard-gateway
+    command: ["python", "-m", "uvicorn", "m0.gateway_service:app", "--host", "0.0.0.0", "--port", "8081"]
+    env_file:
+      - .env
+    environment:
+      AGENTGUARD_DATABASE_URL: mysql+asyncmy://agentguard:${AGENTGUARD_MYSQL_PASSWORD:?set AGENTGUARD_MYSQL_PASSWORD in .env}@mysql:3306/agentguard
+      AGENTGUARD_GATEWAY_URL: http://gateway:8081/mcp
+      AGENTGUARD_DOWNSTREAM_MCP_URL: http://mcp-server:8082/mcp
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mcp-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 8081), 2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      - control
+      - mcp_internal
+    restart: unless-stopped
+
+  worker:
+    <<: *agentguard-app
+    container_name: agentguard-worker
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - .env
+    environment:
+      AGENTGUARD_DATABASE_URL: mysql+asyncmy://agentguard:${AGENTGUARD_MYSQL_PASSWORD:?set AGENTGUARD_MYSQL_PASSWORD in .env}@mysql:3306/agentguard
+      AGENTGUARD_GATEWAY_URL: http://gateway:8081/mcp
+      AGENTGUARD_DOWNSTREAM_MCP_URL: http://mcp-server:8082/mcp
+      AGENTGUARD_WORKER_POLL_INTERVAL_SECONDS: ${AGENTGUARD_WORKER_POLL_INTERVAL_SECONDS:-1}
+      AGENTGUARD_WORKER_LEASE_SECONDS: ${AGENTGUARD_WORKER_LEASE_SECONDS:-60}
+      AGENTGUARD_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${AGENTGUARD_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
+      AGENTGUARD_WORKER_EXECUTION_TIMEOUT_SECONDS: ${AGENTGUARD_WORKER_EXECUTION_TIMEOUT_SECONDS:-45}
+      AGENTGUARD_WORKER_MAX_ATTEMPTS: ${AGENTGUARD_WORKER_MAX_ATTEMPTS:-3}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    stop_grace_period: 60s
+    networks:
+      - control
+    restart: unless-stopped
+
+networks:
+  control:
+  mcp_internal:
+    internal: true
 
 volumes:
   mysql_data:

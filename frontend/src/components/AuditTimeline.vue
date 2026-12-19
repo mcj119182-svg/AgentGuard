@@ -39,6 +39,10 @@ const emit = defineEmits<{
 
 const EVENT_LABELS: Record<string, string> = {
   'task.created': '任务已创建',
+  'task.running': 'Worker 已领取并开始执行',
+  'task.completed': '任务执行完成',
+  'task.failed': '任务执行失败',
+  'task.requeued': '租约过期，任务重新排队',
   'tool.call.allowed': '工具调用已允许',
   'tool.call.denied': '工具调用已拒绝',
   'tool.call.failed': '工具调用失败',

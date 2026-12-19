@@ -16,8 +16,13 @@ export async function createTask(payload: TaskCreateRequest): Promise<TaskCreate
   return data
 }
 
-export async function getTask(taskId: string): Promise<TaskDetail> {
-  const { data } = await http.get<TaskDetail>(`/api/v1/tasks/${encodeURIComponent(taskId)}`)
+export async function getTask(
+  taskId: string,
+  options?: { silent?: boolean },
+): Promise<TaskDetail> {
+  const { data } = await http.get<TaskDetail>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+    skipErrorToast: options?.silent,
+  })
   return data
 }
 
@@ -28,9 +33,13 @@ export async function getTaskToken(taskId: string): Promise<TaskTokenResponse> {
   return data
 }
 
-export async function getTaskAudit(taskId: string): Promise<AuditEvent[]> {
+export async function getTaskAudit(
+  taskId: string,
+  options?: { silent?: boolean },
+): Promise<AuditEvent[]> {
   const { data } = await http.get<AuditEvent[]>(
     `/api/v1/tasks/${encodeURIComponent(taskId)}/audit`,
+    { skipErrorToast: options?.silent },
   )
   return data
 }

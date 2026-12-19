@@ -7,12 +7,15 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.execution_config import TaskExecutionConfig
+
 
 class TaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     goal: str = Field(min_length=1, max_length=4000)
     template_id: str = Field(min_length=1, max_length=64)
+    execution_config: TaskExecutionConfig | None = None
 
 
 class TaskOut(BaseModel):
@@ -46,8 +49,12 @@ class TaskDetail(BaseModel):
     template_id: str
     max_tool_calls: int
     tool_call_count: int
+    attempt_count: int = 0
+    execution_config: TaskExecutionConfig | None = None
     result_summary: str | None
+    result_payload: dict[str, Any] | None = None
     error_code: str | None
+    error_message: str | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None

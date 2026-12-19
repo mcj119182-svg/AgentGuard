@@ -39,7 +39,11 @@ async def create_task_endpoint(
 ) -> TaskOut:
     try:
         task = await create_task(
-            session, user=user, goal=payload.goal, template_id=payload.template_id
+            session,
+            user=user,
+            goal=payload.goal,
+            template_id=payload.template_id,
+            execution_config=payload.execution_config,
         )
     except KeyError as exc:
         raise HTTPException(
@@ -72,8 +76,12 @@ async def get_task_endpoint(task_id: str, user: CurrentUser, session: DbSession)
         template_id=task.template_id,
         max_tool_calls=task.authorization.max_tool_calls,
         tool_call_count=task.tool_call_count,
+        attempt_count=task.attempt_count,
+        execution_config=task.execution_config,
         result_summary=task.result_summary,
+        result_payload=task.result_payload,
         error_code=task.error_code,
+        error_message=task.error_message,
         created_at=task.created_at,
         started_at=task.started_at,
         finished_at=task.finished_at,
